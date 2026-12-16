@@ -1,6 +1,7 @@
 """Offline checks for source or installed skills. Pass a skills directory optionally."""
 import contextlib
 import io
+import json
 import os
 import runpy
 from pathlib import Path
@@ -13,6 +14,32 @@ skills = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).re
 
 def run(*args):
     subprocess.run(args, check=True, cwd=root)
+
+
+def check_activation(script, cli):
+    env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
+
+    def config(*args, payload=None, success=True):
+        result = subprocess.run(
+            [sys.executable, "-B", script, "--cli", cli, "--as-role", "coordinator", *args],
+            cwd=root, env=env, text=True, input=json.dumps(payload), capture_output=True)
+        assert (result.returncode == 0) == success, (args, result.stderr)
+        return json.loads(result.stdout) if success else None
+
+    assert not config("list")["enabled"]
+    config("save", "demo", payload=config("draft", "balanced", "--providers"))
+    config("load", "missing", success=False)
+    assert not config("list")["enabled"]
+    assert config("load", "demo")["enabled"]
+    state = config("list")
+    assert state["enabled"] and state["project"] == "demo" and not state["default"]
+    config("load", "demo", "--manual")
+    assert not config("list")["enabled"]
+    config("load", "demo", "--default")
+    state = config("list")
+    assert state["enabled"] and state["default"] == "demo"
+    config("off")
+    assert not config("list")["enabled"]
 
 
 def check_templates(script):
@@ -89,6 +116,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("routing-config", "task-routing"):
         scripts = skills / name / "scripts"
         check_templates(scripts / "routing_config.py")
+        check_activation(scripts / "routing_config.py", name)
         for entry, args in (("routing_config.py", ["draft", "balanced", "--providers"]), ("route.py", ["reader"])):
             run(sys.executable, "-B", "-c",
                 "import sys,runpy,pathlib; pathlib.Path.home = pathlib.Path.cwd; "

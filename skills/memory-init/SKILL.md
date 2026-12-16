@@ -40,7 +40,7 @@ Use memory-manager when installed for numbered tasks and legacy progress.md migr
 On every initialization or repair, ask once before reporting completion if routing-config is installed. Skip this step for Doctor, memory-only requests or a choice already made in this run.
 
 1. Follow routing-config for the current coordinator CLI. Run its read-only `list` first. Offer last used or another saved preset when available, create new, or skip. Wait for the user's choice.
-2. For new presets, ask which providers to include before querying models. Continue the wizard for agent, model and effort choices. Skip preserves settings. Never enable automatic routing or dispatch workers during setup.
+2. For new presets, ask which providers to include before querying models. Continue the wizard for agent, model and effort choices. Explain that loading enables automatic routing for this CLI unless the user chooses manual mode. Skip preserves settings. Never dispatch workers during setup.
 3. If routing-config is unavailable or the session cannot ask, report routing as skipped and finish memory verification.
 
 ## Verify before reporting success

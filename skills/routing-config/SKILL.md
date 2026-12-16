@@ -19,8 +19,10 @@ Use the host's interactive question tool for choices whenever available. On text
 1. Run `list`. Offer existing presets, new or skip. With no presets go straight to provider selection unless the user already chose. Skip preserves settings.
 2. Let the user select providers in priority order or choose direct execution. Use checkboxes if supported. Query and display only selected providers. Ask before changing selection.
 3. Offer Balanced (default), Economy, Quality or Custom before showing any role table. For a template run `draft balanced --providers ID ...` with the chosen template and IDs. Flag skipped routes. Never substitute a different provider, model or effort without approval.
-4. For Custom follow the three choices below. For any draft show one compact review with the settings in one line. Offer save and load for this project, save only, edit or skip. Leave automatic routing unchanged. Only show individual role overrides, fallback chains, verification and concurrency controls on request.
+4. For Custom follow the three choices below. For any draft show one compact review with the settings in one line. Offer save and load for this project, save only, edit or skip. Only show individual role overrides, fallback chains, verification and concurrency controls on request.
 5. Save the approved JSON via stdin to `save NAME` only with explicit consent. Use `load NAME` for project selection or `load NAME --default` for an explicitly requested CLI default. Project selection wins. Repair only invalid choices.
+
+Before loading any new or saved preset, label the choice "Load and enable automatic routing for this CLI". Workers can consume quota. Use `load NAME --manual` if the user wants manual routing. Save alone and skip preserve the mode. After a successful load, report and use the returned `enabled` value immediately. Do not dispatch during setup.
 
 ## Custom
 

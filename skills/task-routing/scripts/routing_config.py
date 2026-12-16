@@ -270,9 +270,10 @@ class Store:
         validate_preset(data)
         return data
 
-    def activate(self, key, default=False):
+    def activate(self, key, default=False, *, manual=False):
         settings = read(self.settings)
         settings["last"] = key
+        settings["enabled"] = not manual
         if default:
             settings["default"] = key
         else:
@@ -341,7 +342,8 @@ def configure(args):
     if invalid:
         raise ValueError("Repair unavailable roles: " + ", ".join(invalid))
     if action == "load":
-        store.activate(key, args.default)
+        store.activate(key, args.default, manual=args.manual)
+        return {"preset": key, "action": action, "enabled": not args.manual}
     else:
         if path.exists() and not args.confirm:
             raise ValueError("Confirm replacement with --confirm")
@@ -363,11 +365,16 @@ def main():
     parser.add_argument("preset", nargs="?")
     parser.add_argument("--providers", nargs="*", default=[])
     parser.add_argument("--default", action="store_true", help="Set CLI default instead of project selection")
+    parser.add_argument("--manual", action="store_true",
+                        help="Load with automatic routing off for this CLI (load defaults to on)")
     parser.add_argument("--source-cli")
     parser.add_argument("--source-name")
     parser.add_argument("--confirm", action="store_true")
+    args = parser.parse_args()
+    if args.manual and args.action != "load":
+        parser.error("--manual requires load")
     try:
-        print(json.dumps(configure(parser.parse_args()), separators=(",", ":")))
+        print(json.dumps(configure(args), separators=(",", ":")))
     except ERRORS as error:
         parser.exit(2, f"Routing configuration: {error}\n")
 

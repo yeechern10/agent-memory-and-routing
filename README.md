@@ -33,7 +33,7 @@ Start with memory-init. The agent reads your selected rules, runs a bundled help
 
 Routing defaults to local execution. Provider discovery and delegation require a compatible Orca CLI and a host with orchestration support. The resolver selects a route. The coordinator controls dispatch, reviews worker output and owns shared writes. Presets and CLI defaults live under `~/.agents/routing/`. Project selections live in `agent-routing/` under the Git common directory shared by worktrees. Workers can consume provider quotas or incur charges. The optional deep memory auditor defaults off.
 
-When routing-config is installed, memory-init asks once per setup or repair whether to load a saved preset for the current CLI, create one, or skip. Skip keeps your settings. Loading a preset leaves automatic routing unchanged. Ask for memory-only setup to omit the question. Doctor never prompts for routing.
+When routing-config is installed, memory-init asks once per setup or repair whether to load a saved preset for the current CLI, create one, or skip. **Loading a preset enables automatic routing across that CLI** for projects with an applicable preset. Use `load NAME --manual` to load with automatic routing disabled, or `off` to disable it afterwards. Saving alone and skipping preserve the current mode. Ask for memory-only setup to omit the question. Doctor never prompts for routing.
 
 ### Routing templates
 
