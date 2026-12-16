@@ -1,5 +1,7 @@
 # Resolve a route
 
+For substantial implementation, run `uv run --offline --no-project python -B "<skill-dir>/scripts/route.py" --cli codex --as-role coordinator --work implementation --change feature` before editing. Use the current CLI, actual capacity and applicable change type (docs, mechanical, fix, feature, refactor or security). For independent research replace `--work implementation --change feature` with `--work research`. Apply the activation flags below. The result selects writer or reader and includes the review policy when a change type is supplied. Keep that policy for completion. A direct result stays local. A wait result requires retrying when capacity frees up.
+
 The optional `memory-auditor` role requires `--deep-audit` after an explicit deep review request and local audit checks. Respect the audit skill's read-only scope. Ordinary work and standard audits skip this route entirely.
 
 From the project root run `uv run --offline --no-project python -B "<skill-dir>/scripts/route.py" writer --cli codex --as-role coordinator`. Substitute the current orchestrator ID and reader, general, writer, examiner, fixer or escalated-fixer. The role assertion requires confirmed top-level ownership. Same-provider work is permitted. Pass actual `--running N --capacity N` for concurrent work.

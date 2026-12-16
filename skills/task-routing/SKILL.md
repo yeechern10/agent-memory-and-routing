@@ -1,7 +1,7 @@
 ---
 name: task-routing
 license: MIT
-description: Resolve and supervise bounded delegation for a confirmed top-level orchestrator on explicit request or when automatic routing is enabled.
+description: Use before implementing features, resuming stages or plans, or starting independent research when automatic routing is on. Also use for explicit delegation requests.
 ---
 
 # Task routing
@@ -10,8 +10,8 @@ Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands 
 
 Workers, subagents, forks and uncertain roles work directly. Only one top-level coordinator may route. Automatic routing starts off and turns on for the CLI when a preset is loaded unless the user chooses manual mode. An explicit /task-routing or delegation request applies to one task and leaves the saved mode intact.
 
-Use shell commands for deterministic work. Keep design, unclear requirements, complex debugging, integration, shared writes and final verification in the main session. Reuse verified context and codemap pointers. Delegate only independent, bounded work with clear checks when the benefit covers startup, briefing and review. Avoid discovery otherwise.
+When active, split each task by its deliverables before editing, including resumed work. Keep planning, architecture, integration, shared memory, final verification, small edits and deterministic checks local. A stage containing design can still have a separate implementation task.
 
-1. Resolve the [role and settings](references/model-selection.md) locally. Respect explicit user choices and project protections.
-2. Use the host Orca orchestration instructions and [dispatch guidance](references/worker-templates.md). If host instructions or worker capabilities are unavailable, stay local and report the limitation.
-3. Inspect every changed file and verify evidence through [review and repair](references/test-and-fix.md). Keep a single coordinator-owned round count.
+1. **Delegate by default.** Give a writer substantial implementation such as a working prototype, feature or multi-file repair. Give a read-only reader independent research with a concrete question. Define allowed paths and acceptance checks. Resolve each bounded assignment using [model selection](references/model-selection.md). Reuse context and avoid duplicate investigations.
+2. **Act on the result.** For dispatch, launch the approved worker through Orca using [dispatch guidance](references/worker-templates.md) and track its receipt. A route lookup alone starts nothing. Wait at capacity. Respect user instructions, host limits and direct choices. If substantial work stays local, briefly state the specific reason, such as an inseparable edit or an unavailable worker. Follow explicit worker requirements and approval gates.
+3. **Check review before completion.** Follow [review and repair](references/test-and-fix.md) even for locally written code. When independent review is required, dispatch a separate read-only examiner after implementation and review its findings before closing the task. Keep one coordinator-owned repair count.

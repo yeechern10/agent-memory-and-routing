@@ -9,6 +9,9 @@ else:
     from routing_config import AUDITOR, Catalog, DIRECT, ERRORS, ROLES, Store, common_options, coordinator
 
 
+WORK_ROLES = {"implementation": "writer", "research": "reader"}
+
+
 def verification(policy, change, rounds, repeated=False, incapable=False, mandatory=False):
     independent = mandatory or policy["mode"] == "strict" or (
         policy["mode"] == "risk-based" and change in {"feature", "refactor", "security"})
@@ -43,9 +46,12 @@ def resolve(store, args):
         if args.task or args.require_worker:
             raise ValueError("Memory Auditor is disabled. Enable it in the preset first")
         return DIRECT
+    review = None
     if args.change:
-        return verification(preset["verification"], args.change, args.rounds, args.repeated,
-                            args.incapable, args.mandatory)
+        review = verification(preset["verification"], args.change, args.rounds, args.repeated,
+                              args.incapable, args.mandatory)
+        if not getattr(args, "work", None):
+            return review
     if args.attempt and not args.previous_stopped:
         raise ValueError("Confirm previous worker stopped or failed to launch")
     override = args.task or args.session_route
@@ -66,6 +72,12 @@ def resolve(store, args):
         elif args.running >= min(args.capacity, preset["max_parallel_workers"]):
             return {"action": "wait", "reason": "concurrency limit"}
         result = dict(candidate)
+        if getattr(args, "work", None):
+            result.update(role=args.role, action="local" if candidate == DIRECT else "dispatch")
+            if candidate == DIRECT:
+                result["reason"] = "Approved route selects direct execution"
+            if review is not None:
+                result["review"] = review
         if auditing and candidate != DIRECT:
             result.update(read_only=True, can_delegate=False, report="findings, file:line evidence, proposals")
         if index:
@@ -88,7 +100,10 @@ def nonnegative(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     common_options(parser)
-    parser.add_argument("role", choices=(*ROLES, AUDITOR))
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("role", nargs="?", choices=(*ROLES, AUDITOR))
+    target.add_argument("--work", choices=tuple(WORK_ROLES),
+                        help="Resolve a work item and include its review policy when --change is supplied")
     parser.add_argument("--deep-audit", action="store_true",
                         help="Owner explicitly requested deep review and local checks ran first")
     parser.add_argument("--manual", action="store_true", help="Explicit single-task routing")
@@ -105,6 +120,10 @@ def main():
     for flag in ("repeated", "incapable", "mandatory"):
         parser.add_argument("--" + flag, action="store_true")
     args = parser.parse_args()
+    if args.work:
+        args.role = WORK_ROLES[args.work]
+        if args.work == "implementation" and not args.change:
+            parser.error("--work implementation requires --change")
     try:
         result = resolve(Store(args.cli, Path.home(), Path.cwd()), args)
         print(json.dumps(result, separators=(",", ":")))

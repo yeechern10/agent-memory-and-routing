@@ -37,6 +37,8 @@ When routing-config is installed, memory-init asks once per setup or repair whet
 
 ### Routing templates
 
+With automatic routing active, the coordinator splits mixed stages into design, implementation and review. Substantial implementation goes to a writer by default and independent research goes to a reader. The coordinator explains exceptions, keeps small deterministic tasks local and requests an independent examiner when required by the preset. Dispatch depends on the host agent following the skill. The resolver only returns a decision.
+
 Choose **Custom** for three model and effort selections. Pick one for reading and general work, one for writing, reviewing and fixing, and one for escalated fixes. Supported hosts show clickable choices. Text-only hosts accept three short answers together. Custom uses Balanced review and worker limits and keeps memory auditing local. Ask for advanced settings to adjust individual roles.
 
 New drafts use the selected providers' available models and effort levels. Existing presets stay unchanged. These preferences do not guarantee a particular price or quota saving.

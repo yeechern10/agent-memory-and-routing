@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 skills = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "skills"
 
@@ -40,6 +41,47 @@ def check_activation(script, cli):
     assert state["enabled"] and state["default"] == "demo"
     config("off")
     assert not config("list")["enabled"]
+
+
+def check_work_routing():
+    scripts = skills / "task-routing/scripts"
+    home = root / "isolated-home"
+    with patch.object(sys, "path", [str(scripts), *sys.path]):
+        route = runpy.run_path(str(scripts / "route.py"))
+    store = route["Store"]("codex", home, root)
+    config = runpy.run_path(str(scripts / "routing_config.py"))
+    data = config["draft"]("balanced", [], None)
+    data["providers"] = ["codex"]
+    for role in ("reader", "writer", "examiner"):
+        data["roles"][role] = [{"agent": "codex", "model": role, "effort": "medium"}]
+    config["write"](store.path("demo"), data)
+
+    def resolve(*args):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["route.py", "--cli", "codex", *args]), \
+                patch.object(Path, "home", return_value=home), \
+                patch.object(Path, "cwd", return_value=root), \
+                patch.object(route["Catalog"], "supports", return_value=True), \
+                contextlib.redirect_stdout(output):
+            route["main"]()
+        return json.loads(output.getvalue())
+
+    feature = ["--as-role", "coordinator", "--work", "implementation", "--change", "feature"]
+    store.activate("demo", manual=True)
+    assert resolve(*feature) == {"agent": "direct"}
+    store.activate("demo")
+    writer = resolve(*feature)
+    assert writer["action"] == "dispatch" and writer["model"] == "writer"
+    assert writer["review"]["independent"]
+    assert resolve(*feature, "--capacity", "0")["action"] == "wait"
+    assert resolve("--as-role", "worker", "--work", "research") == {"agent": "direct"}
+    assert resolve("--as-role", "coordinator", "--work", "research")["model"] == "reader"
+    assert resolve("examiner", "--as-role", "coordinator")["model"] == "examiner"
+    assert not resolve("writer", "--as-role", "coordinator", "--change", "fix")["independent"]
+    data["roles"]["writer"] = [{"agent": "direct"}]
+    config["write"](store.path("demo"), data)
+    local = resolve(*feature)
+    assert local["action"] == "local" and local["reason"] and local["review"]["independent"]
 
 
 def check_templates(script):
@@ -99,6 +141,7 @@ def check_templates(script):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     run("git", "init", "-q")
+    check_work_routing()
     memory = root / ".agent"
     plans = memory / "plans" / "active"
     plans.mkdir(parents=True)
