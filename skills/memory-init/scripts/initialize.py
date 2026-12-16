@@ -104,6 +104,16 @@ def run(args):
              else "Global rules skipped for this setup. ")
     agents = rules + ("Reuse loaded instructions. Before work read `.agent/context.md` and the "
                       "`## Open` section of `.agent/todo.md` if missing from the session.")
+    if (Path(__file__).resolve().parents[2] / "task-routing/SKILL.md").is_file() or any(
+        Path(folder, "skills/task-routing/SKILL.md").is_file() for folder in (".agents", ".claude")
+    ):
+        agents += (
+            "\nTop-level coordinator only: check `~/.agents/routing/<cli>/_settings.json` once if "
+            "present and mode unknown. When enabled, use `task-routing` and run its resolver before "
+            "starting or resuming any stage, plan or substantial task, even for verification alone. "
+            "Classify the whole change. Launch approved workers for dispatch results and explain "
+            "local decisions. Workers never delegate."
+        )
     claude = "@AGENTS.md\n"
     if label and not any(char.isspace() for char in label):
         claude += f"@{label}\n"

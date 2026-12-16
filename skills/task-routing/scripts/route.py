@@ -9,7 +9,7 @@ else:
     from routing_config import AUDITOR, Catalog, DIRECT, ERRORS, ROLES, Store, common_options, coordinator
 
 
-WORK_ROLES = {"implementation": "writer", "research": "reader"}
+WORK_ROLES = {"implementation": "writer", "research": "reader", "review": "examiner"}
 
 
 def verification(policy, change, rounds, repeated=False, incapable=False, mandatory=False):
@@ -52,6 +52,8 @@ def resolve(store, args):
                               args.incapable, args.mandatory)
         if not getattr(args, "work", None):
             return review
+        if args.work == "review" and not review["independent"]:
+            return dict(DIRECT, action="local", reason="Preset permits coordinator review", review=review)
     if args.attempt and not args.previous_stopped:
         raise ValueError("Confirm previous worker stopped or failed to launch")
     override = args.task or args.session_route
@@ -67,6 +69,8 @@ def resolve(store, args):
         if index < args.attempt or not catalog.supports(candidate):
             continue
         if candidate == DIRECT:
+            if getattr(args, "work", None) == "review":
+                raise ValueError("Independent review required. Ask the owner for an examiner route")
             if args.require_worker or args.task:
                 raise ValueError("Explicit worker request requires owner input")
         elif args.running >= min(args.capacity, preset["max_parallel_workers"]):
@@ -122,8 +126,8 @@ def main():
     args = parser.parse_args()
     if args.work:
         args.role = WORK_ROLES[args.work]
-        if args.work == "implementation" and not args.change:
-            parser.error("--work implementation requires --change")
+        if args.work in ("implementation", "review") and not args.change:
+            parser.error(f"--work {args.work} requires --change")
     try:
         result = resolve(Store(args.cli, Path.home(), Path.cwd()), args)
         print(json.dumps(result, separators=(",", ":")))

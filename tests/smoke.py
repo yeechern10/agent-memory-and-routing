@@ -69,7 +69,15 @@ def check_work_routing():
     feature = ["--as-role", "coordinator", "--work", "implementation", "--change", "feature"]
     store.activate("demo", manual=True)
     assert resolve(*feature) == {"agent": "direct"}
+    review = ["--as-role", "coordinator", "--work", "review", "--change"]
+    assert resolve(*review, "feature") == {"agent": "direct"}
     store.activate("demo")
+    examiner = resolve(*review, "feature")
+    assert examiner["action"] == "dispatch" and examiner["model"] == "examiner"
+    assert resolve(*review, "feature", "--capacity", "0")["action"] == "wait"
+    assert resolve(*review, "docs")["action"] == "local"
+    assert resolve(*review, "docs", "--mandatory")["action"] == "dispatch"
+    assert resolve("--as-role", "worker", "--work", "review", "--change", "feature") == {"agent": "direct"}
     writer = resolve(*feature)
     assert writer["action"] == "dispatch" and writer["model"] == "writer"
     assert writer["review"]["independent"]
@@ -82,6 +90,14 @@ def check_work_routing():
     config["write"](store.path("demo"), data)
     local = resolve(*feature)
     assert local["action"] == "local" and local["reason"] and local["review"]["independent"]
+    data["roles"]["examiner"] = [{"agent": "direct"}]
+    config["write"](store.path("demo"), data)
+    with contextlib.redirect_stderr(io.StringIO()) as errors:
+        try:
+            resolve(*review, "feature")
+        except SystemExit as exc:
+            assert exc.code == 2
+    assert "Independent review required" in errors.getvalue()
 
 
 def check_templates(script):
@@ -209,11 +225,16 @@ with tempfile.TemporaryDirectory() as tmp:
     agents = project / "AGENTS.md"
     claude = project / "CLAUDE.md"
     assert "~/.agents/GLOBAL.md" in agents.read_text()
+    assert "task-routing" in agents.read_text() and "resuming" in agents.read_text()
     assert "@AGENTS.md" in claude.read_text() and "@~/.agents/GLOBAL.md" in claude.read_text()
     notes = project / ".agent/PRD.md"
     notes.write_text("Existing scope")
     agents.write_text("Keep local guidance\n" + agents.read_text())
     original = agents.read_bytes()
+    agents.write_text("".join(line for line in agents.read_text().splitlines(True)
+                              if "task-routing" not in line))
+    initialize("--check", success=False)
+    initialize("--apply")
     assert prompt in initialize("--apply")
     assert agents.read_bytes() == original and notes.read_text() == "Existing scope"
     options = ["--global-path", "team rules.md"]

@@ -8,6 +8,8 @@ description: Use before implementing features, resuming stages or plans, or star
 
 Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands from the target Git project root.
 
+**Stage entry.** Before starting or resuming a stage or plan, read only enough to identify the deliverable and remaining work. When active, run the resolver before edits or acceptance checks. Use `--work implementation` for substantial code still to write, `--work research` for independent investigation, or `--work review` when checking existing work. Classify the entire change, including work from earlier sessions. A working prototype with new behavior is a feature even in a design stage. Reuse a completed independent review only if the reviewed work is unchanged.
+
 Workers, subagents, forks and uncertain roles work directly. Only one top-level coordinator may route. Automatic routing starts off and turns on for the CLI when a preset is loaded unless the user chooses manual mode. An explicit /task-routing or delegation request applies to one task and leaves the saved mode intact.
 
 When active, split each task by its deliverables before editing, including resumed work. Keep planning, architecture, integration, shared memory, final verification, small edits and deterministic checks local. A stage containing design can still have a separate implementation task.

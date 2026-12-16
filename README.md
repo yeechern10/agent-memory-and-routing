@@ -37,6 +37,8 @@ When routing-config is installed, memory-init asks once per setup or repair whet
 
 ### Routing templates
 
+With task-routing installed, rerun memory-init once to update existing startup guides. The coordinator checks routing when starting or resuming a stage, including when only verification remains. Review uses the whole change, so a feature implemented in a previous session still receives the preset's feature review.
+
 With automatic routing active, the coordinator splits mixed stages into design, implementation and review. Substantial implementation goes to a writer by default and independent research goes to a reader. The coordinator explains exceptions, keeps small deterministic tasks local and requests an independent examiner when required by the preset. Dispatch depends on the host agent following the skill. The resolver only returns a decision.
 
 Choose **Custom** for three model and effort selections. Pick one for reading and general work, one for writing, reviewing and fixing, and one for escalated fixes. Supported hosts show clickable choices. Text-only hosts accept three short answers together. Custom uses Balanced review and worker limits and keeps memory auditing local. Ask for advanced settings to adjust individual roles.
