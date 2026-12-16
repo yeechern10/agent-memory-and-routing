@@ -33,7 +33,15 @@ Use the user's project description to populate or update the relevant sections. 
 - Add decisions.md for rationale, metrics.md for verified run IDs and results, and codemap.md for verified source pointers as needed.
 - Give each plan a permanent number, e.g. plans/active/001-setup.md. Move it to plans/done/ or plans/deprecated/ when its lifecycle changes. Check links after moving. Never reuse a number.
 
-Use memory-manager when installed for numbered tasks and legacy progress.md migration. Otherwise preview the split and preserve the original until the user verifies it. Keep unresolved items open. Read history only when needed. Offer routing-config if installed and requested. Leave delegation off by default.
+Use memory-manager when installed for numbered tasks and legacy progress.md migration. Otherwise preview the split and preserve the original until the user verifies it. Keep unresolved items open. Read history only when needed.
+
+## Offer routing during setup
+
+On every initialization or repair, ask once before reporting completion if routing-config is installed. Skip this step for Doctor, memory-only requests or a choice already made in this run.
+
+1. Follow routing-config for the current coordinator CLI. Run its read-only `list` first. Offer last used or another saved preset when available, create new, or skip. Wait for the user's choice.
+2. For new presets, ask which providers to include before querying models. Continue the wizard for agent, model and effort choices. Skip preserves settings. Never enable automatic routing or dispatch workers during setup.
+3. If routing-config is unavailable or the session cannot ask, report routing as skipped and finish memory verification.
 
 ## Verify before reporting success
 

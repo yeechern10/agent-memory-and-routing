@@ -131,6 +131,8 @@ def run(args):
             path.write_bytes(new.encode("utf-8"))
         print(f"Updated {path}")
     print("Project guides and memory files present. Host loading requires separate verification.")
+    if args.apply and (Path(__file__).resolve().parents[2] / "routing-config/SKILL.md").is_file():
+        print("Next: follow memory-init's routing step. Offer saved presets if available, create new, or skip.")
 
 
 if __name__ == "__main__":

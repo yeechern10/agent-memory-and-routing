@@ -74,8 +74,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "A" * 40 in initialize("--read-rules")
     initialize("--check", success=False)
     assert not (project / ".agent").exists()
-    initialize("--apply")
-    initialize("--check")
+    prompt = "Offer saved presets if available, create new, or skip."
+    assert prompt in initialize("--apply")
+    assert prompt not in initialize("--check")
     agents = project / "AGENTS.md"
     claude = project / "CLAUDE.md"
     assert "~/.agents/GLOBAL.md" in agents.read_text()
@@ -84,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     notes.write_text("Existing scope")
     agents.write_text("Keep local guidance\n" + agents.read_text())
     original = agents.read_bytes()
-    initialize("--apply")
+    assert prompt in initialize("--apply")
     assert agents.read_bytes() == original and notes.read_text() == "Existing scope"
     options = ["--global-path", "team rules.md"]
     initialize("--read-rules", *options, success=False)
