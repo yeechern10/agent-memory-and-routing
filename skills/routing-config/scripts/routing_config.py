@@ -174,22 +174,62 @@ class Catalog:
             return False
 
 
+# Preferences for new drafts only. Catalog order and provider defaults do not imply price.
+CODEX_MODELS = {"light": "gpt-6-luna", "visual": "gpt-6.1-terra",
+                "standard": "gpt-6.2-sol", "advanced": "gpt-6.3-astra"}
+FAMILIES = {
+    "claude": {"light": "haiku", "visual": "haiku", "standard": "sonnet", "advanced": "opus"},
+    "antigravity": {"light": "flash", "visual": "flash", "standard": "pro", "advanced": "pro"},
+}
+
+
+def tier_model(provider, tier, models):
+    if provider == "codex":
+        return CODEX_MODELS[tier]
+    family = FAMILIES.get(provider, {}).get(tier)
+    if not family:
+        return None
+    matches = [key for key in models if family in re.split(r"[^a-z0-9]+", key.lower())]
+    if family in matches:
+        return family
+    return matches[0] if len(matches) == 1 else None
+
+
+CUSTOM_GROUPS = (("reader", "general"), ("writer", "examiner", "fixer"), ("escalated-fixer",))
+
+
+def custom_draft(providers, catalog, choices):
+    if not isinstance(choices, list) or len(choices) != len(CUSTOM_GROUPS):
+        raise ValueError("Choose exactly three routes in reading, writing, escalation order")
+    data = read(TEMPLATES / "balanced.json")
+    data["providers"] = providers
+    data["roles"] = {role: [route] for group, route in zip(CUSTOM_GROUPS, choices)
+                     for role in group}
+    data["roles"][AUDITOR] = [DIRECT]
+    validate_preset(data)
+    for group, route in zip(CUSTOM_GROUPS, choices):
+        if not catalog.supports(route):
+            raise ValueError(f"Choose an available model and effort for {', '.join(group)}")
+    return data
+
+
 def draft(template, providers, catalog):
     data = read(TEMPLATES / (name(template) + ".json"))
     if not data:
         raise ValueError("Unknown template")
-    preferences = data.pop("efforts")
+    preferences = data.pop("roles")
     data["providers"] = providers
     data["roles"] = {}
     for role, preferred in preferences.items():
         choices = []
         for provider in providers:
             models = catalog.models(name(provider))
-            model = next((key for key, info in models.items() if info["default"]), next(iter(models)))
-            info = models[model]
-            effort = preferred if preferred in info["efforts"] else info["effort"]
-            if effort not in info["efforts"]:
-                raise ValueError(f"Choose an available effort for {role} before saving")
+            model = tier_model(provider, preferred["tier"], models)
+            effort = preferred["effort"]
+            if model is None or effort not in models.get(model, {}).get("efforts", []):
+                print(f"{role}: no unique verified {provider} {preferred['tier']} model at {effort}. "
+                      "Review this role before saving.", file=sys.stderr)
+                continue
             choices.append({"agent": provider, "model": model, "effort": effort})
         data["roles"][role] = choices or [DIRECT]
     data["roles"][AUDITOR] = [DIRECT]
@@ -259,7 +299,9 @@ def configure(args):
         catalog = Catalog(store.base, args.session, providers, args.refresh)
         if action == "models":
             return {p: catalog.models(p) for p in providers}
-        return draft(args.preset, providers, catalog)
+        if args.preset == "custom":
+            return custom_draft(providers, catalog, json.load(sys.stdin))
+        return draft(args.preset or "balanced", providers, catalog)
 
     key = args.preset
     if not key and action == "show":

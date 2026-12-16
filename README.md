@@ -35,6 +35,24 @@ Routing defaults to local execution. Provider discovery and delegation require a
 
 When routing-config is installed, memory-init asks once per setup or repair whether to load a saved preset for the current CLI, create one, or skip. Skip keeps your settings. Loading a preset leaves automatic routing unchanged. Ask for memory-only setup to omit the question. Doctor never prompts for routing.
 
+### Routing templates
+
+Choose **Custom** for three model and effort selections. Pick one for reading and general work, one for writing, reviewing and fixing, and one for escalated fixes. Supported hosts show clickable choices. Text-only hosts accept three short answers together. Custom uses Balanced review and worker limits and keeps memory auditing local. Ask for advanced settings to adjust individual roles.
+
+New drafts use the selected providers' available models and effort levels. Existing presets stay unchanged. These preferences do not guarantee a particular price or quota saving.
+
+| Codex role | Economy | Balanced (default) | Quality |
+| --- | --- | --- | --- |
+| Reader | 6 Luna low | 6 Luna medium | 6.2 Sol medium |
+| General | 6 Luna medium | 6.1 Terra medium | 6.2 Sol medium |
+| Writer and fixer | 6.2 Sol low | 6.2 Sol medium | 6.3 Astra medium |
+| Examiner | 6.2 Sol low | 6.2 Sol medium | 6.3 Astra high |
+| Escalated fixer | 6.2 Sol medium | 6.3 Astra medium | 6.3 Astra high |
+| Maximum workers | 2 | 3 | 4 |
+| Review | Minimal | Risk-based | Strict |
+
+Claude drafts use Haiku, Sonnet and Opus families. Antigravity drafts use Flash and Pro families. Review warnings before saving. Missing or ambiguous models and unavailable effort levels leave that provider out of the affected role. An empty role runs locally. You can choose a verified replacement manually.
+
 ## Global rules
 
 Ask memory-init to use a specific file, for example `Use memory-init with rules at docs/team-rules.md`. Relative paths start at the project root. Without a selection it checks `~/.agents/GLOBAL.md`. If the selected file is missing, choose whether to create it from [GLOBAL.md.example](skills/memory-init/GLOBAL.md.example) or skip. A custom path replaces the default even when the custom file is missing. No rules are created during installation or audits.

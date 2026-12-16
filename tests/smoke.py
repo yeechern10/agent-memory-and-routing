@@ -1,5 +1,8 @@
 """Offline checks for source or installed skills. Pass a skills directory optionally."""
+import contextlib
+import io
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -10,6 +13,60 @@ skills = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).re
 
 def run(*args):
     subprocess.run(args, check=True, cwd=root)
+
+
+def check_templates(script):
+    module = runpy.run_path(str(script))
+    draft = module["draft"]
+    ids = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]
+    catalog = module["Catalog"](root, None, [])
+    catalog.installed = set()
+    models = catalog.known["codex"] = {
+        key: {"efforts": ["low", "medium", "high"], "default": key == ids[3]} for key in ids
+    }
+    for key, cap, expected, efforts in [
+        ("economy", 2, [0, 0, 2, 2, 2, 2], "lmlllm"),
+        ("balanced", 3, [0, 1, 2, 2, 2, 3], "mmmmmm"),
+        ("quality", 4, [2, 2, 3, 3, 3, 3], "mmmhmh"),
+    ]:
+        data = draft(key, ["codex"], catalog)
+        assert data["max_parallel_workers"] == cap
+        assert data["roles"]["memory-auditor"] == [{"agent": "direct"}]
+        for role, index, effort in zip(module["ROLES"], expected, efforts, strict=True):
+            assert data["roles"][role] == [{"agent": "codex", "model": ids[index],
+                                          "effort": {"l": "low", "m": "medium", "h": "high"}[effort]}]
+    custom = module["custom_draft"]
+    choices = [{"agent": "codex", "model": ids[i], "effort": effort}
+               for i, effort in [(0, "medium"), (2, "medium"), (3, "high")]]
+    result = custom(["codex"], catalog, choices)
+    assert [result["roles"][role][0] for role in module["ROLES"]] == [
+        choices[i] for i in (0, 0, 1, 1, 1, 2)]
+    assert result["roles"]["memory-auditor"] == [{"agent": "direct"}]
+    assert result["verification"]["mode"] == "risk-based"
+    assert result["max_parallel_workers"] == 3
+    local = custom([], catalog, [{"agent": "direct"}] * 3)
+    assert all(chain == [{"agent": "direct"}] for chain in local["roles"].values())
+    for invalid in [choices[:2], choices * 2, *(
+        [choices[0], dict(choices[1], **override), choices[2]]
+        for override in ({"agent": "other"}, {"effort": "invalid"}, {"model": "missing"})
+    )]:
+        try:
+            custom(["codex"], catalog, invalid)
+        except ValueError:
+            continue
+        raise AssertionError("Accepted invalid custom choices")
+    del models[ids[0]]
+    models[ids[2]]["efforts"] = ["medium"]
+    with contextlib.redirect_stderr(io.StringIO()) as warnings:
+        roles = draft("economy", ["codex"], catalog)["roles"]
+    for role in ("reader", "writer"):
+        assert roles[role] == [{"agent": "direct"}] and role in warnings.getvalue()
+    assert roles["escalated-fixer"][0]["model"] == ids[2]
+    choose = module["tier_model"]
+    assert choose("claude", "standard", ["claude-sonnet-1"]) == "claude-sonnet-1"
+    assert choose("claude", "standard", ["sonnet-1", "sonnet-2"]) is None
+    assert choose("antigravity", "light", ["gemini-flash"]) == "gemini-flash"
+    assert choose("other", "advanced", ["unknown"]) is None
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -31,6 +88,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run(sys.executable, "-B", skills / "memory-audit/scripts/memory_audit.py", "--only", "plans")
     for name in ("routing-config", "task-routing"):
         scripts = skills / name / "scripts"
+        check_templates(scripts / "routing_config.py")
         for entry, args in (("routing_config.py", ["draft", "balanced", "--providers"]), ("route.py", ["reader"])):
             run(sys.executable, "-B", "-c",
                 "import sys,runpy,pathlib; pathlib.Path.home = pathlib.Path.cwd; "

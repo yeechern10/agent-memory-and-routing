@@ -4,13 +4,31 @@
     "max_fix_rounds": 3,
     "escalate_after": 2
   },
-  "max_parallel_workers": 3,
-  "efforts": {
-    "reader": "medium",
-    "general": "high",
-    "writer": "high",
-    "examiner": "high",
-    "fixer": "high",
-    "escalated-fixer": "high"
+  "max_parallel_workers": 4,
+  "roles": {
+    "reader": {
+      "tier": "standard",
+      "effort": "medium"
+    },
+    "general": {
+      "tier": "standard",
+      "effort": "medium"
+    },
+    "writer": {
+      "tier": "advanced",
+      "effort": "medium"
+    },
+    "examiner": {
+      "tier": "advanced",
+      "effort": "high"
+    },
+    "fixer": {
+      "tier": "advanced",
+      "effort": "medium"
+    },
+    "escalated-fixer": {
+      "tier": "advanced",
+      "effort": "high"
+    }
   }
 }

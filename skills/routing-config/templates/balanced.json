@@ -5,12 +5,30 @@
     "escalate_after": 2
   },
   "max_parallel_workers": 3,
-  "efforts": {
-    "reader": "low",
-    "general": "medium",
-    "writer": "medium",
-    "examiner": "medium",
-    "fixer": "medium",
-    "escalated-fixer": "high"
+  "roles": {
+    "reader": {
+      "tier": "light",
+      "effort": "medium"
+    },
+    "general": {
+      "tier": "visual",
+      "effort": "medium"
+    },
+    "writer": {
+      "tier": "standard",
+      "effort": "medium"
+    },
+    "examiner": {
+      "tier": "standard",
+      "effort": "medium"
+    },
+    "fixer": {
+      "tier": "standard",
+      "effort": "medium"
+    },
+    "escalated-fixer": {
+      "tier": "advanced",
+      "effort": "medium"
+    }
   }
 }

@@ -14,11 +14,27 @@ Run `uv run --offline --no-project python -B "<skill-dir>/scripts/routing_config
 
 ## Wizard
 
-1. Run `list`. Offer last used, another saved preset, new or skip. Skip preserves settings. Use the current CLI even when configuring same-provider workers.
-2. For new or changed provider selection, offer checkboxes or a comma-separated list of provider IDs. Explain that the user can pick subscribed or desired providers, in preferred order. Empty means all roles run directly. Keep unchecked providers out of every subsequent suggestion, explanation and launch. Ask before changing selection. Do not query unchecked catalogs.
-3. Run `draft balanced --providers codex antigravity` with only the chosen IDs. Offer economy for lower effort and minimal review, balanced for risk-based review or quality for stronger verification. The provider's verified default model seeds each role. Show the proposed role table once. For customization, run `models --providers ID` for the relevant selected provider only. Allow agent, model, effort, ordered fallback chains or direct execution per role. The current launch adapter supports standard service only. If a selected catalog is unavailable, offer to retry or revise the selection.
-4. Review verification mode, repair limits and concurrency. Accept the draft or customize. Save only with explicit user intent. Use `save NAME` with the approved JSON on stdin. Use UTF-8 JSON via a temporary file piped to stdin if needed. A route is `{"agent":"codex","model":"ID","effort":"medium"}` or terminal `{"agent":"direct"}`. Then offer `load NAME` for the project or `load NAME --default` for the CLI default. Project selection wins. Loading never enables automatic routing.
-5. On invalid roles, offer to repair only those roles. Preserve the other choices and confirm the revised preset. Never promote a newly discovered model without approval.
+Use the host's interactive question tool for choices whenever available. On text-only hosts accept one short reply. Reuse choices already given.
+
+1. Run `list`. Offer existing presets, new or skip. With no presets go straight to provider selection unless the user already chose. Skip preserves settings.
+2. Let the user select providers in priority order or choose direct execution. Use checkboxes if supported. Query and display only selected providers. Ask before changing selection.
+3. Offer Balanced (default), Economy, Quality or Custom before showing any role table. For a template run `draft balanced --providers ID ...` with the chosen template and IDs. Flag skipped routes. Never substitute a different provider, model or effort without approval.
+4. For Custom follow the three choices below. For any draft show one compact review with the settings in one line. Offer save and load for this project, save only, edit or skip. Leave automatic routing unchanged. Only show individual role overrides, fallback chains, verification and concurrency controls on request.
+5. Save the approved JSON via stdin to `save NAME` only with explicit consent. Use `load NAME` for project selection or `load NAME --default` for an explicitly requested CLI default. Project selection wins. Repair only invalid choices.
+
+## Custom
+
+Run `models --providers ID ...` for the selected providers. Ask exactly three questions together in one interactive form when supported. Each option combines model and effort, plus provider if needed.
+
+| Group | Suggested Codex choice if available |
+| --- | --- |
+| Reader, general | GPT-6 Luna medium |
+| Writer, examiner, fixer | GPT-6.2 Sol medium |
+| Escalated fixer | GPT-6.3 Astra high |
+
+Offer up to three verified pairs per group, Direct and More. More opens all verified choices for that group only. Accept other supported combinations. For text-only chat accept three short option IDs in order. Keep the review to the same three rows. Keep the memory auditor local. Use Balanced limits and risk-based review unless explicitly customized.
+
+Pipe a JSON array of three routes in row order to `draft custom --providers ID ...` via stdin. Each route is `{"agent":"codex","model":"gpt-6-luna","effort":"medium"}` or `{"agent":"direct"}`. Use the returned preset for review and saving. Standard service only. If a catalog is unavailable, offer retry or revise selection.
 
 ## Conversation shortcuts
 
