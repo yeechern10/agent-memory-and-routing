@@ -1,24 +1,30 @@
 ---
 name: memory-init
 license: MIT
-description: Set up Git-tracked .agent Markdown project memory, check an existing setup or guide migration when the user requests project initialization.
+description: Initialize or repair .agent project memory, load selected global rules and generate AGENTS.md and CLAUDE.md. Use for project setup or read-only doctor checks.
 ---
 
 # Initialize project memory
 
-Only the top-level coordinator writes shared files. Workers report missing pieces. Start at the target Git root. Reuse loaded instructions, context and open items. Inspect existing files and Git status before editing. For a doctor or inspection request, perform only the checks below.
+Run the full workflow for initialization, even in empty repositories or projects with an existing .agent directory. Only the top-level coordinator writes. Workers report missing pieces. For doctor or inspection requests, jump directly to Doctor.
 
-## Select global rules before setup
+## Required startup
 
-1. Use the user's explicit rules file, including a previously approved project reference, or default to `~/.agents/GLOBAL.md`. A new explicit path wins. Expand `~` and resolve relative paths from the project root. Use only that selection. Never fall back to another file or load both.
-2. If the selected file exists, read it once unless already loaded. If the user chose skip, continue without global rules. If the file is missing, ask "Create global rules at <selected path> from the example, or skip global rules?" Wait for the answer. On create, make missing parent directories, copy [GLOBAL.md.example](GLOBAL.md.example) from this skill without overwriting anything, then read the new file. On skip, leave files and imports untouched and continue setup. Report permission problems, broken symlinks or conflicting imports for resolution. Never replace an unreadable file.
-3. Reuse the choice throughout this session. With approval, reference the chosen file once in local host instructions for future sessions. Keep private paths out of tracked files. Pass the selected path to memory-audit with `--global-path`, or `--no-global` for skip.
+From the target Git root inspect Git status and existing guides. Use the directory containing this SKILL.md for `<skill-dir>`. Run each command with the same rules selection.
 
-Doctor only reports the selection and any problems. It never creates files or prompts to create them.
+- Prefer the user's explicit path, then a previously approved project selection in the memory-init block of AGENTS.md. Pass `--global-path "PATH"` for custom rules or `--no-global` for skip. Otherwise default to `~/.agents/GLOBAL.md`. Never read both. Verify unfamiliar project references before reading private files.
+- **Before asking about scope**, run the first command and follow the rules it prints. If the exact file is already loaded, reuse it. Keep its contents private.
+- Missing file? Ask whether to create the selected file from [GLOBAL.md.example](GLOBAL.md.example) or skip. Wait for the answer. For create, repeat the first command with `--create-global`. For skip, continue with `--no-global`. Never fall back to a different file.
+- Run the second command as part of initialization without a separate approval prompt for project guides. It creates missing memory files and manages only marked startup blocks. Preserve custom instructions. Resolve conflicting imports or migration issues before retrying. Ask before embedding an absolute machine path outside the project and home directory with `--allow-absolute`.
 
-## Setup
+```sh
+uv run --offline --no-project python -B "<skill-dir>/scripts/initialize.py" --read-rules
+uv run --offline --no-project python -B "<skill-dir>/scripts/initialize.py" --apply
+```
 
-Confirm the goal and constraints from the project or ask about missing information. Preserve existing text and local conventions. Create only missing files in .agent/ and keep credentials, private machine paths and personal settings outside tracked files.
+## Complete project memory
+
+Use the user's project description to populate or update the relevant sections. Ask only about missing details. If scope is deferred, leave it open and finish setup. When details arrive later, resume initialization, update the existing records and verify both guides again. Preserve existing work and keep secrets out of memory.
 
 - context.md records how to build, test and work safely. Keep startup context short.
 - PRD.md records goals, exclusions and acceptance criteria. Link relevant sections from tasks.
@@ -29,6 +35,16 @@ Confirm the goal and constraints from the project or ask about missing informati
 
 Use memory-manager when installed for numbered tasks and legacy progress.md migration. Otherwise preview the split and preserve the original until the user verifies it. Keep unresolved items open. Read history only when needed. Offer routing-config if installed and requested. Leave delegation off by default.
 
+## Verify before reporting success
+
+Run the following with the same selection. Check that both guides and all five files exist. Report the rules path read or skipped, guide changes and any unresolved issues. A failed or unavailable helper means incomplete setup. Never claim that a host automatically loaded the guides without runtime evidence.
+
+```sh
+uv run --offline --no-project python -B "<skill-dir>/scripts/initialize.py" --check
+```
+
 ## Doctor
 
-Check `git status --short`, `git worktree list` and `git ls-files -- .agent`. Flag ignored memory files and missing or duplicate plan numbers. Separate worktrees see committed changes after normal Git synchronization. Never commit .worktreeinclude. Inspect existing project instructions for duplicate or broken imports. Verify actual instruction loading separately on each host before claiming it works. Offer a minimal project instruction to read context.md and the Open section once at startup. Obtain approval before changing host instructions. Run memory-audit when installed and requested. Summarize findings, changes and remaining checks. Do not commit without permission.
+Run only the read-only check above with the applicable selection. Report missing rules without creating them.
+
+Check `git status --short`, `git worktree list` and `git ls-files -- .agent`. Flag ignored memory files and missing or duplicate plan numbers. Separate worktrees see committed changes after normal Git synchronization. Never commit .worktreeinclude. Inspect existing project instructions for duplicate or broken imports. Verify actual instruction loading separately on each host before claiming it works. Pass the same selection to memory-audit if requested. Summarize findings, changes and remaining checks. Do not commit without permission.

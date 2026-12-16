@@ -1,4 +1,5 @@
 """Offline checks for source or installed skills. Pass a skills directory optionally."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -58,4 +59,46 @@ with tempfile.TemporaryDirectory() as tmp:
         ], cwd=root, text=True)
         assert f"Startup global rules: {expected}" in result, result
     assert not (root / "missing.md").exists()
+    init = skills / "memory-init/scripts/initialize.py"
+    project = root / "empty"
+    project.mkdir()
+    run("git", "init", "-q", str(project))
+
+    def initialize(*options, success=True):
+        result = subprocess.run(
+            [sys.executable, "-B", init, *options], cwd=project, capture_output=True,
+            encoding="utf-8", env={**os.environ, "HOME": str(root), "USERPROFILE": str(root)})
+        assert (result.returncode == 0) == success, (options, result.stderr)
+        return result.stdout
+
+    assert "A" * 40 in initialize("--read-rules")
+    initialize("--check", success=False)
+    assert not (project / ".agent").exists()
+    initialize("--apply")
+    initialize("--check")
+    agents = project / "AGENTS.md"
+    claude = project / "CLAUDE.md"
+    assert "~/.agents/GLOBAL.md" in agents.read_text()
+    assert "@AGENTS.md" in claude.read_text() and "@~/.agents/GLOBAL.md" in claude.read_text()
+    notes = project / ".agent/PRD.md"
+    notes.write_text("Existing scope")
+    agents.write_text("Keep local guidance\n" + agents.read_text())
+    original = agents.read_bytes()
+    initialize("--apply")
+    assert agents.read_bytes() == original and notes.read_text() == "Existing scope"
+    options = ["--global-path", "team rules.md"]
+    initialize("--read-rules", *options, success=False)
+    assert not (project / "team rules.md").exists()
+    assert "Shared agent rules" in initialize("--read-rules", "--create-global", *options)
+    initialize("--apply", *options)
+    initialize("--check", *options)
+    initialize("--read-rules", success=False)
+    assert "team rules.md" in agents.read_text() and "GLOBAL.md" not in claude.read_text()
+    initialize("--apply", "--no-global")
+    initialize("--check", "--no-global")
+    assert "team rules.md" not in agents.read_text() and "Keep local guidance" in agents.read_text()
+    assert "GLOBAL.md" not in agents.read_text() + claude.read_text()
+    claude.write_text("@AGENTS.md\n")
+    initialize("--apply", "--no-global", success=False)
+    assert claude.read_text() == "@AGENTS.md\n"
     print("Smoke checks passed")
