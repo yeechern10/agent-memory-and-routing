@@ -36,3 +36,7 @@ Routing defaults to local execution. Provider discovery and delegation require a
 ## Verify locally
 
 From this checkout, run `uv run --offline --no-project python -B tests/smoke.py`. To check installed copies, append the path to the installed skills directory. The test uses a temporary Git repository, checks duplicate completion, audits plan references and resolves direct routes without contacting model providers.
+
+## License
+
+[MIT](LICENSE) Copyright (c) 2026 yeechern10. Each skill includes a copy of the license.

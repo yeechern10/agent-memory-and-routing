@@ -1,5 +1,6 @@
 ---
 name: memory-audit
+license: MIT
 description: Audit the current project's Markdown memory on explicit request using offline, read-only checks.
 ---
 

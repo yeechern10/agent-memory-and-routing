@@ -1,5 +1,6 @@
 ---
 name: memory-init
+license: MIT
 description: Set up Git-tracked .agent Markdown project memory, check an existing setup or guide migration when the user requests project initialization.
 ---
 

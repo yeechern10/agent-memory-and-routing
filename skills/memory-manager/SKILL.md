@@ -1,5 +1,6 @@
 ---
 name: memory-manager
+license: MIT
 description: Add or close verified numbered tasks in .agent Markdown memory, migrate progress.md and recover interrupted updates.
 ---
 

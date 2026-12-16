@@ -1,5 +1,6 @@
 ---
 name: task-routing
+license: MIT
 description: Resolve and supervise bounded delegation for a confirmed top-level orchestrator on explicit request or when automatic routing is enabled.
 ---
 

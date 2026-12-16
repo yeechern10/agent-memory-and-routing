@@ -1,5 +1,6 @@
 ---
 name: routing-config
+license: MIT
 description: Configure provider-filtered Orca routing presets for the current top-level CLI on request or during init.
 ---
 
