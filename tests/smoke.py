@@ -37,4 +37,25 @@ with tempfile.TemporaryDirectory() as tmp:
                 "runpy.run_path(sys.argv[0],run_name='__main__')",
                 scripts / entry, "--cli", "codex", "--as-role", "coordinator", *args)
     assert (skills / "memory-init/SKILL.md").is_file()
+    assert (skills / "memory-init/GLOBAL.md.example").is_file()
+    default = root / ".agents/GLOBAL.md"
+    default.parent.mkdir(exist_ok=True)
+    default.write_text("A" * 40)
+    (root / "GLOBAL.md").write_text("B" * 80)
+    custom = root / "team rules.md"
+    custom.write_text("C" * 120)
+    for options, expected in [
+        ([], "~10"),
+        (["--global-path", custom.name], "~30"),
+        (["--global-path", "missing.md"], "unavailable"),
+        (["--no-global"], "skipped"),
+    ]:
+        result = subprocess.check_output([
+            sys.executable, "-B", "-c",
+            "import sys,runpy,pathlib; pathlib.Path.home = pathlib.Path.cwd; "
+            "sys.argv.pop(0); runpy.run_path(sys.argv[0],run_name='__main__')",
+            skills / "memory-audit/scripts/memory_audit.py", "--tokens", "--only", "plans", *options,
+        ], cwd=root, text=True)
+        assert f"Startup global rules: {expected}" in result, result
+    assert not (root / "missing.md").exists()
     print("Smoke checks passed")

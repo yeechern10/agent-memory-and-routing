@@ -8,6 +8,14 @@ description: Set up Git-tracked .agent Markdown project memory, check an existin
 
 Only the top-level coordinator writes shared files. Workers report missing pieces. Start at the target Git root. Reuse loaded instructions, context and open items. Inspect existing files and Git status before editing. For a doctor or inspection request, perform only the checks below.
 
+## Select global rules before setup
+
+1. Use the user's explicit rules file, including a previously approved project reference, or default to `~/.agents/GLOBAL.md`. A new explicit path wins. Expand `~` and resolve relative paths from the project root. Use only that selection. Never fall back to another file or load both.
+2. If the selected file exists, read it once unless already loaded. If the user chose skip, continue without global rules. If the file is missing, ask "Create global rules at <selected path> from the example, or skip global rules?" Wait for the answer. On create, make missing parent directories, copy [GLOBAL.md.example](GLOBAL.md.example) from this skill without overwriting anything, then read the new file. On skip, leave files and imports untouched and continue setup. Report permission problems, broken symlinks or conflicting imports for resolution. Never replace an unreadable file.
+3. Reuse the choice throughout this session. With approval, reference the chosen file once in local host instructions for future sessions. Keep private paths out of tracked files. Pass the selected path to memory-audit with `--global-path`, or `--no-global` for skip.
+
+Doctor only reports the selection and any problems. It never creates files or prompts to create them.
+
 ## Setup
 
 Confirm the goal and constraints from the project or ask about missing information. Preserve existing text and local conventions. Create only missing files in .agent/ and keep credentials, private machine paths and personal settings outside tracked files.

@@ -1,0 +1,8 @@
+# Shared agent rules
+
+Keep project-specific commands and constraints in project instructions. Never store credentials in memory.
+
+- Reuse loaded context. Read missing .agent/context.md and the Open section of .agent/todo.md once. Consult plans and history only when relevant.
+- Preserve existing edits. Ask before destructive actions, publishing or paid tests.
+- Keep shared memory writes with the coordinator. Workers return evidence and suggested updates without delegating further.
+- Verify work before closing tasks. Record verified completions in .agent/done.md and keep unresolved tasks open.

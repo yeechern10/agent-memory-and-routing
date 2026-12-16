@@ -33,6 +33,10 @@ Start with memory-init. The setup and doctor checks are agent-guided. No global 
 
 Routing defaults to local execution. Provider discovery and delegation require a compatible Orca CLI and a host with orchestration support. The resolver selects a route. The coordinator controls dispatch, reviews worker output and owns shared writes. Presets and CLI defaults live under `~/.agents/routing/`. Project selections live in `agent-routing/` under the Git common directory shared by worktrees. Workers can consume provider quotas or incur charges. The optional deep memory auditor defaults off.
 
+## Global rules
+
+Ask memory-init to use a specific file, for example `Use memory-init with rules at docs/team-rules.md`. Relative paths start at the project root. Without a selection it checks `~/.agents/GLOBAL.md`. If the selected file is missing, choose whether to create it from [GLOBAL.md.example](skills/memory-init/GLOBAL.md.example) or skip. A custom path replaces the default even when the custom file is missing. No rules are created during installation or audits.
+
 ## Verify locally
 
 From this checkout, run `uv run --offline --no-project python -B tests/smoke.py`. To check installed copies, append the path to the installed skills directory. The test uses a temporary Git repository, checks duplicate completion, audits plan references and resolves direct routes without contacting model providers.

@@ -23,6 +23,8 @@ Default output gives severity counts and up to ten actionable findings, errors f
 
 Reuse context already loaded. Inspect only the findings and matching source sections needed to interpret them. On an explicit deep audit request, offer semantic PRD-to-todo coverage review and use the relevant requirements and work items. Keep audit output ephemeral and give the coordinator only meaningful follow-ups for todo.
 
+For `--tokens`, pass `--global-path "PATH"` for the user's chosen rules file or `--no-global` if they skipped rules. Otherwise the default is `~/.agents/GLOBAL.md`. Relative paths start at the project root. Missing rules are reported as unavailable. Never create a rules file during audit.
+
 ## Optional Memory Auditor
 
 Ordinary audits end with local review. Only a confirmed top-level coordinator may consider delegation after the local checks above, when the owner explicitly requests a deep audit and a bounded historical question still justifies the extra tokens. If task-routing is installed, use that skill and resolve `memory-auditor --deep-audit --cli codex --as-role coordinator` through its `scripts/route.py` (substitute the current CLI and installed path). Respect automatic mode. Add `--manual` only for explicit one-task delegation. If routing is unavailable or direct, review locally. Never substitute a general reader for a disabled auditor.

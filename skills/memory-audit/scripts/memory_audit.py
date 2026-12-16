@@ -533,6 +533,9 @@ class Audit:
         print("Estimated tokens (characters divided by four)")
         total = 0
         for label, path in recurring:
+            if path is None:
+                print(f"  Startup {label}: skipped")
+                continue
             text = self.read(path)
             if text is None:
                 print(f"  Startup {label}: unavailable")
@@ -547,14 +550,19 @@ class Audit:
                     ("PRD.md", "status.md", "done.md", "decisions.md", "codemap.md", "metrics.md")]
         optional.extend(path for matches in self.plans.values() for _, path in matches)
         reference = self.root / "docs/agent-rules-reference.md"
-        optional.append(reference if reference.is_file() else global_path.with_name("agent-rules-reference.md"))
+        if reference.is_file():
+            optional.append(reference)
+        elif global_path is not None:
+            optional.append(global_path.with_name("agent-rules-reference.md"))
         print(f"  Optional memory available: ~{sum(estimate(self.read(path) or '') for path in optional)}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
-    parser.add_argument("--global-path", type=Path, help="Global rules source for --tokens")
+    rules = parser.add_mutually_exclusive_group()
+    rules.add_argument("--global-path", type=Path, help="Rules for --tokens (default ~/.agents/GLOBAL.md)")
+    rules.add_argument("--no-global", action="store_true", help="Skip global rules for --tokens")
     parser.add_argument("--only", choices=(*SCOPES, "archive"))
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--tokens", action="store_true")
@@ -569,7 +577,8 @@ def main():
         if args.only == "plans":
             audit.check_links(required_only=True)
     if args.tokens:
-        audit.print_tokens(args.global_path or audit.root / "GLOBAL.md")
+        selected = args.global_path or Path.home() / ".agents/GLOBAL.md"
+        audit.print_tokens(None if args.no_global else audit.root / selected.expanduser())
     counts = Counter(finding.level for finding in audit.findings)
     print("Memory audit | " + " | ".join(f"{level} {counts[level]}" for level in SEVERITIES))
     findings = sorted(audit.findings, key=lambda f: (SEVERITIES.index(f.level), str(f.path), f.line, f.message))
