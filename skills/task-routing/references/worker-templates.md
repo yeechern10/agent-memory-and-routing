@@ -1,0 +1,9 @@
+# Worker dispatch
+
+For Memory Auditor use a read-only worker with no delegation or shared writes. Ask for the smallest useful set of findings, file:line references and proposed changes. Never grant write access to satisfy a fallback.
+
+Use the orchestration skill for the active host. Pass the resolver's approved settings. Default to three concurrent workers bounded by the preset and Orca capacity. Count existing workers before each start. Only parallelize independent files, index access and resources. Use current checkout for independent work. Serialize overlapping edits or use isolated worktrees if worth the overhead. Isolate experiments.
+
+Provide the plan section or task ID, goal, allowed paths, missing context, applicable hard constraints and acceptance checks. Keep readers and examiners read-only. Require direct work without delegation or shared memory writes. Preserve user edits. Require explicit authorization for commits, pushes, merges or destructive operations. Use fake clients and isolated tests. Include these requirements only where missing from verified worker context.
+
+Keep the dispatch ID and follow Orca's receipt. Ask for a compact outcome, changed files, evidence and limitations (about 100–200 tokens). Request excerpts only to investigate failures or satisfy an explicit request.

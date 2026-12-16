@@ -1,0 +1,16 @@
+{
+  "verification": {
+    "mode": "minimal",
+    "max_fix_rounds": 3,
+    "escalate_after": 2
+  },
+  "max_parallel_workers": 3,
+  "efforts": {
+    "reader": "low",
+    "general": "low",
+    "writer": "medium",
+    "examiner": "medium",
+    "fixer": "medium",
+    "escalated-fixer": "high"
+  }
+}
