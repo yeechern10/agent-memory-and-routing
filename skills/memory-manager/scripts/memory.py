@@ -198,6 +198,14 @@ def stable_records(lines, prefix, number):
     return records
 
 
+def insert_open(lines, heading, end, day, identifier, text):
+    while end > heading + 1 and not lines[end - 1].strip():
+        end -= 1
+    before = b"".join(lines[:end])
+    added = append_line(before, f"- [ ] {day} [{identifier}] {text}")
+    return {"todo.md": added + b"".join(lines[end:])}
+
+
 def task_changes(action, identifier, text, todo, history, day, exact_todo=None):
     number = identifier if action == "add" else TASK_ID.fullmatch(identifier)[1]
     plan = find_plan(number)
@@ -208,13 +216,12 @@ def task_changes(action, identifier, text, todo, history, day, exact_todo=None):
     pending = stable_records(opened, TODO_PREFIX, number)
     completed = stable_records(enumerate((history or b"").splitlines()), DONE_PREFIX, number)
     if action == "add":
+        for key, (_, description) in pending.items():
+            if description == text:
+                return key, plan, plan_data, {}
         suffix = max((int(key.split(".")[1]) for key in pending.keys() | completed.keys()), default=0) + 1
         identifier = f"{number}.{suffix}"
-        while end > heading + 1 and not lines[end - 1].strip():
-            end -= 1
-        before = b"".join(lines[:end])
-        added = append_line(before, f"- [ ] {day} [{identifier}] {text}")
-        return identifier, plan, plan_data, {"todo.md": added + b"".join(lines[end:])}
+        return identifier, plan, plan_data, insert_open(lines, heading, end, day, identifier, text)
 
     item = pending.get(identifier)
     entry = completed.get(identifier)
@@ -236,9 +243,10 @@ def task_changes(action, identifier, text, todo, history, day, exact_todo=None):
 
 def update_task(action, identifier, text=None):
     validate_root()
+    unplanned = action == "add" and identifier == "Misc"
     pattern = PLAN_NUMBER if action == "add" else TASK_ID
-    if not pattern.fullmatch(identifier):
-        raise ValueError("Use a plan number such as 004" if action == "add" else
+    if not unplanned and not pattern.fullmatch(identifier):
+        raise ValueError("Use Misc or a plan number such as 004" if action == "add" else
                          "Use an exact task ID such as 004.1")
     if text is not None:
         text = description_line(text)
@@ -247,12 +255,20 @@ def update_task(action, identifier, text=None):
         if read(ROOT / "progress.md") is not None and (
                 read(ROOT / "status.md") is None or files["done.md"] is None):
             raise ValueError("Migrate progress.md first")
+        if unplanned:
+            lines, (heading, end), opened = open_section(files["todo.md"] or b"")
+            for _, line in opened:
+                prefix = TODO_PREFIX.match(line)
+                if prefix and line[prefix.end():] == f"[Misc] {text}".encode():
+                    return "Already open [Misc]"
+            apply_changes(insert_open(lines, heading, end, date.today(), identifier, text), files)
+            return "Added [Misc]"
         identifier, plan, plan_data, changes = task_changes(
             action, identifier, text, files["todo.md"], files["done.md"], date.today())
         files[plan.relative_to(ROOT).as_posix()] = plan_data
         apply_changes(changes, files)
     if action == "add":
-        return f"Added [{identifier}]"
+        return f"Added [{identifier}]" if changes else f"Already open [{identifier}]"
     if not changes:
         return f"Already complete [{identifier}]"
     return f"Completed [{identifier}]" if "done.md" in changes else f"Recovered completion [{identifier}]"

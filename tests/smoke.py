@@ -165,7 +165,15 @@ with tempfile.TemporaryDirectory() as tmp:
     (memory / "context.md").write_text("Example project\n")
     (memory / "todo.md").write_text("## Open\n")
     task = skills / "memory-manager/scripts/task.py"
+    (memory / "todo.md").write_bytes(b"## Open\r\n\r\n## Notes\r\nKeep this\r\n")
+    for _ in range(2):
+        run(sys.executable, "-B", task, "add", "Misc", "Fix receipt totals")
+    todos = (memory / "todo.md").read_bytes()
+    assert todos.count(b"[Misc] Fix receipt totals") == 1
+    assert todos.endswith(b"Fix receipt totals\r\n\r\n## Notes\r\nKeep this\r\n")
     run(sys.executable, "-B", task, "add", "001", "Check example")
+    run(sys.executable, "-B", task, "add", "001", "Check example")
+    assert (memory / "todo.md").read_text().count("Check example") == 1
     for _ in range(2):
         run(sys.executable, "-B", task, "done", "001.1")
     assert "[001.1]" not in (memory / "todo.md").read_text()
@@ -226,6 +234,7 @@ with tempfile.TemporaryDirectory() as tmp:
     claude = project / "CLAUDE.md"
     assert "~/.agents/GLOBAL.md" in agents.read_text()
     assert "task-routing" in agents.read_text() and "resuming" in agents.read_text()
+    assert "before implementing or dispatching" in agents.read_text() and "[Misc]" in agents.read_text()
     assert "@AGENTS.md" in claude.read_text() and "@~/.agents/GLOBAL.md" in claude.read_text()
     notes = project / ".agent/PRD.md"
     notes.write_text("Existing scope")

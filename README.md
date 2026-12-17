@@ -21,6 +21,8 @@ The scripts use Git and Python 3.12+ with [uv](https://docs.astral.sh/uv/). Inst
 
 ## Try it
 
+The coordinator records each requested feature or bug fix in `.agent/todo.md` before implementation or delegation. Existing Open items are reused. Work without a plan gets `[Misc]`. Questions alone do not create tasks. Rerun memory-init to refresh existing project guides. This behavior depends on the host following those instructions.
+
 | Skill | Example request |
 | --- | --- |
 | [memory-init](skills/memory-init/SKILL.md) | Set up .agent memory for this project. Preserve existing records. |

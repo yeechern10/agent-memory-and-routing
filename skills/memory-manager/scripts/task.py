@@ -1,4 +1,4 @@
-"""Add a numbered task or record its verified completion as coordinator."""
+"""Add a planned or Misc task, or close a verified numbered task as coordinator."""
 
 import argparse
 import sys
@@ -11,7 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     add = actions.add_parser("add", help="Add a task to Open")
-    add.add_argument("plan")
+    add.add_argument("plan", help="Plan number or Misc for work without a plan")
     add.add_argument("description")
     done = actions.add_parser("done", help="Complete an exact task ID after verification")
     done.add_argument("task_id")

@@ -104,6 +104,11 @@ def run(args):
              else "Global rules skipped for this setup. ")
     agents = rules + ("Reuse loaded instructions. Before work read `.agent/context.md` and the "
                       "`## Open` section of `.agent/todo.md` if missing from the session.")
+    agents += (
+        "\nCoordinator: before implementing or dispatching any requested feature or bug fix, "
+        "add or reuse its Open todo. Use an existing plan ID or [Misc] without a plan. "
+        "Use memory-manager when available. Keep it open until verified. Workers never edit memory."
+    )
     if (Path(__file__).resolve().parents[2] / "task-routing/SKILL.md").is_file() or any(
         Path(folder, "skills/task-routing/SKILL.md").is_file() for folder in (".agents", ".claude")
     ):

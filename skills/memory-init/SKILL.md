@@ -28,7 +28,7 @@ Use the user's project description to populate or update the relevant sections. 
 
 - context.md records how to build, test and work safely. Keep startup context short.
 - PRD.md records goals, exclusions and acceptance criteria. Link relevant sections from tasks.
-- todo.md starts with `## Open`. An example is `- [ ] YYYY-MM-DD [001.1] Verify setup.` Use today's local date. For unplanned work use [Misc].
+- todo.md starts with `## Open`. An example is `- [ ] YYYY-MM-DD [001.1] Verify setup.` Use today's local date. Add or reuse a todo for each requested feature or bug fix before implementation or delegation. Without a plan use [Misc] immediately.
 - status.md gives current state and blockers in ten lines or fewer. done.md starts empty. Append completions as `- YYYY-MM-DD [001.1] Verified setup.`
 - Add decisions.md for rationale, metrics.md for verified run IDs and results, and codemap.md for verified source pointers as needed.
 - Give each plan a permanent number, e.g. plans/active/001-setup.md. Move it to plans/done/ or plans/deprecated/ when its lifecycle changes. Check links after moving. Never reuse a number.

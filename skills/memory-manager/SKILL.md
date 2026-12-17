@@ -1,7 +1,7 @@
 ---
 name: memory-manager
 license: MIT
-description: Add or close verified numbered tasks in .agent Markdown memory, migrate progress.md and recover interrupted updates.
+description: Record requested features and bug fixes before work, close verified tasks, migrate progress.md and recover interrupted updates.
 ---
 
 # Memory manager
@@ -9,6 +9,16 @@ description: Add or close verified numbered tasks in .agent Markdown memory, mig
 Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands from the target Git project root.
 
 The main coordinator owns shared writes. Workers and uncertain roles return findings, evidence and suggested changes only. Never delegate from this skill. The coordinator flag is an explicit assertion of role, not authentication.
+
+## Record requests first
+
+For each requested feature or bug fix, including small fixes and new requests mid-task, the coordinator must add or reuse an Open todo before implementing or dispatching it. Reuse the current Open list. Match by intent across plan tags, avoid duplicates on retries and keep separate deliverables distinct. Questions and exploratory discussion alone do not create work.
+
+Use the existing plan number when applicable. Without a detailed plan, use `Misc` immediately. Do not create a plan solely for tracking. If a plan is added later, retag the existing item once with a free task ID. Keep blocked or interrupted work open. Close verified Misc work using the exact Open line in the close procedure below.
+
+```sh
+uv run --offline --no-project python -B "<skill-dir>/scripts/task.py" add Misc "Fix duplicate receipt totals"
+```
 
 ## Numbered tasks
 
