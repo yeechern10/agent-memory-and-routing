@@ -3,7 +3,9 @@
 Everything runs in temporary homes and repositories with a fake Orca.
 """
 import contextlib
+import importlib.util
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -54,6 +56,29 @@ def tearDownModule():
 EFFORTS = ["low", "medium", "high"]
 CODEX = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]
 CLAUDE = ["haiku", "sonnet", "opus"]
+
+
+# The tests' own model data, so editing the shipped models.json cannot break them.
+MODEL_DATA = {
+    "prices_checked": "2026-12-17",
+    "tiers": {
+        "claude": {"light": "haiku", "standard": "sonnet", "advanced": "opus"},
+        "codex": {"light": "gpt-6-luna", "standard": "gpt-6.2-sol", "advanced": "gpt-6.3-astra"},
+        "antigravity": {"light": "hydrogen", "standard": "neon", "advanced": "carbon"},
+    },
+    "prices": {
+        "claude-fable-5-2": 40, "claude-fable-5-1": 50, "claude-fable-5": 50,
+        "claude-opus-5-5": 20, "claude-opus-5": 25, "claude-opus-4-8": 25, "claude-opus-4-7": 25,
+        "claude-opus-4-6": 25, "claude-sonnet-5-5": 10, "claude-sonnet-5": 10,
+        "claude-sonnet-4-6": 15, "claude-haiku-5-5": 0.5, "claude-haiku-4-5": 5,
+        "gpt-6.3-astra": 40, "gpt-6.2-astra": 40, "gpt-6-astra": 50, "gpt-6.2-sol": 10,
+        "gpt-6.1-sol": 10, "gpt-6-sol": 10, "gpt-5.6-sol": 30, "gpt-6.1-terra": 5,
+        "gpt-5.6-terra": 12, "gpt-6-luna": 0.5, "gpt-5.6-luna": 1.2,
+        "gemini-4-carbon": 20, "gemini-4-neon": 15, "gemini-4-hydrogen": 7.5,
+        "gemini-3.8-flash": 3.75, "gemini-3.6-flash": 3.75, "gemini-3.1-pro": 12,
+    },
+}
+SHIPPED_MODELS = SCRIPTS.parent / "models.json"
 
 
 class OutOfKeys(BaseException):
@@ -185,6 +210,11 @@ class Base(unittest.TestCase):
         self.patch(patch.dict(os.environ, environment, clear=True))
         self.orca = FakeOrca()
         self.patch(patch.object(rc, "orca", self.orca))
+        rc.write(self.tmp / "models.json", MODEL_DATA)
+        # create=True lets these tests run, and fail, before the file support exists.
+        self.patch(patch.object(rc, "MODELS", self.tmp / "models.json", create=True))
+        if hasattr(wizard, "use_models"):
+            wizard.use_models(MODEL_DATA)
         self.patch(patch.object(tempfile, "tempdir", str(self.runs)))
         self.addCleanup(os.chdir, os.getcwd())
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
@@ -233,7 +263,8 @@ DIRECT_NEW = (pick("Create new"), "enter", NOBODY, pick("Balanced"), pick("Confi
 CODEX_NEW = (pick("Create new"), tick("codex"), "enter", pick("Balanced"), pick("Confirm"), "enter")
 # Up to the table with codex and the Economy template.
 TABLE = (pick("Create new"), tick("codex"), "enter", pick("Economy"))
-READER, WRITER, ESCALATED = "Reader", "Writer, examiner, fixer", "Escalated fixer"
+READER, WRITER, ESCALATED = "Reader", "Writer, fixer", "Escalated fixer"
+EXAMINER = "Examiner"
 PROJECT = "Use in this project, automatic routing on"
 MANUAL = "Use in this project, automatic routing off"
 DEFAULT = "Use as default for projects without a preset, automatic routing on"
@@ -660,7 +691,7 @@ class RetiredRoleTests(Base):
             with self.subTest(template):
                 self.assertEqual(set(rc.draft(template, [], None)["roles"]), roles)
         catalog = rc.Catalog(self.store.base, None, [])
-        self.assertEqual(set(rc.custom_draft([], catalog, [rc.DIRECT] * 3)["roles"]), roles)
+        self.assertEqual(set(rc.custom_draft([], catalog, [rc.DIRECT] * 4)["roles"]), roles)
 
     def test_route_general_points_to_reader_and_writer(self):
         code, output, errors = self.command(resolver, "general")
@@ -736,24 +767,26 @@ class TableTests(TableHelpers):
         ui = self.screens(*TWO)
         self.assertEqual(self.rows(ui), [
             "Reader codex: GPT-6 Luna Medium Claude Haiku",
-            "Writer, examiner, fixer codex: GPT-6.2 Sol Medium Claude Sonnet",
+            "Writer, fixer codex: GPT-6.2 Sol Medium Claude Sonnet",
+            "Examiner claude: Claude Sonnet Medium GPT-6.2 Sol",
             "Escalated fixer codex: GPT-6.3 Astra Medium Claude Opus",
             "Confirm"])
         self.assertEqual(self.options(ui)[-2:], ["", "Confirm"])
         header, *lines = [line for line in ui.frames[-1]
-                          if any(word in line for word in ("Role", "Reader", "Writer", "Escalated"))]
+                          if any(word in line for word in ("Role", "Reader", "Writer", "Examiner",
+                                                           "Escalated"))]
         for line in lines:
-            self.assertEqual(line.index("codex:"), header.index("Model"))
-            self.assertEqual(line.index("Medium"), header.index("Effort"))
-            self.assertEqual(line.index("Claude"), header.index("Fallback"))
+            for column in ("Model", "Effort", "Fallback"):
+                at = header.index(column)
+                self.assertTrue(line[at - 1] == " " and line[at] != " ", (column, line))
 
     def test_cursor_skips_the_blank_line(self):
-        ui = self.screens(*TABLE, "down", "down", "down")
+        ui = self.screens(*TABLE, "down", "down", "down", "down")
         self.assertEqual(self.current(ui), "Confirm")
 
     def test_fallback_column_counts(self):
         self.assertTrue(self.rows(self.screens(*TABLE))[0].endswith("Low"))
-        self.orca.providers["antigravity"] = ["flash", "pro"]
+        self.orca.providers["antigravity"] = ["gemini-4-hydrogen", "gemini-4-neon"]
         self.assertTrue(self.rows(self.screens(*THREE))[0].endswith("Claude Haiku, ..."))
 
     def test_long_names_fit_and_shorten_fallback_first(self):
@@ -782,28 +815,9 @@ class TableTests(TableHelpers):
         self.assertTrue(self.rows(ui)[0].startswith("Reader GPT"), self.rows(ui)[0])
         self.assertEqual(self.screens(*TABLE, pick(READER)).frames[-1][0], "Reader")
 
-    def test_differing_efforts_show_on_both_pages(self):
-        ui = self.screens(*QUALITY)
-        self.assertIn("Claude Opus Medium / High", self.rows(ui)[1])
-        ui = self.screens(*QUALITY, pick(WRITER))
-        self.assertEqual(self.rows(ui)[0], "Default Claude Opus Medium / High")
-        data, _ = self.save(*QUALITY, *slot(WRITER, "Default", "enter", "enter", pick("Low")))
-        self.assertEqual([data["roles"][r][0]["effort"] for r in ("writer", "examiner", "fixer")],
-                         ["low"] * 3)
-
-    def test_differing_models_show_mixed_and_each_role(self):
-        self.orca.providers = {"claude": CLAUDE}
-        self.orca.efforts["opus"] = ["medium"]
-        start = (pick("Create new"), tick("claude"), "enter", pick("Quality"))
-        self.assertIn("Writer, examiner, fixer mixed", self.rows(self.screens(*start))[1])
-        ui = self.screens(*start, pick(WRITER))
-        self.assertEqual(self.rows(ui)[:3], [
-            "Default writer: Claude Opus Medium", "examiner: Direct -",
-            "fixer: Claude Opus Medium"])
-
     def test_direct_and_no_workers(self):
         script = [*TABLE]
-        for name in (READER, WRITER, ESCALATED):
+        for name in (READER, WRITER, EXAMINER, ESCALATED):
             script += slot(name, "Default", *DIRECT_KEYS)
         ui = self.screens(*script)
         self.assertIn("No workers will be used", ui.text)
@@ -814,11 +828,11 @@ class TableTests(TableHelpers):
     def test_edit_applies_to_the_group_only(self):
         script = (*TABLE, *slot(WRITER, "Default", *other("Astra", "High")))
         ui = self.screens(*script)
-        self.assertIn("Writer, examiner, fixer *", self.current(ui))
+        self.assertIn("Writer, fixer *", self.current(ui))
         self.assertIn("* edited", ui.text)
         data, _ = self.save(*script)
         expected = self.draft("economy")
-        for role in ("writer", "examiner", "fixer"):
+        for role in ("writer", "fixer"):
             expected["roles"][role] = [route("codex", "gpt-6.3-astra", "high")]
         self.assertEqual(data, expected)
 
@@ -880,7 +894,7 @@ class TableTests(TableHelpers):
                   *slot(WRITER, BLANK, *other("claude: Claude Opus", "Low")))
         ui = self.screens(*script)
         # Too long for one line, so the fallback is shortened and the model is not.
-        self.assertIn("claude: Claude 5.5 Sonnet Low antigra..., ...", self.rows(ui)[1])
+        self.assertIn("claude: Claude 5.5 Sonnet Low antigravity: Clau..., ...", self.rows(ui)[1])
         self.assertEqual(self.rows(self.screens(*script, pick(WRITER)))[:3], [
             "Default claude: Claude 5.5 Sonnet Low",
             "Fallback 1 antigravity: Claude 5.5 Sonnet Low",
@@ -890,9 +904,10 @@ class TableTests(TableHelpers):
         start = self.claude("sonnet-1", "sonnet-2", "opus")
         self.assertIn("Warning: writer:", self.screens(*start).text)
         ui = self.screens(*start, *slot(WRITER, "Default", *other("sonnet-2", "Medium")))
-        for role in ("writer", "examiner", "fixer"):
+        for role in ("writer", "fixer"):
             self.assertNotIn(f"Warning: {role}:", ui.text)
-        self.assertIn("Warning: reader:", ui.text)
+        for role in ("reader", "examiner"):
+            self.assertIn(f"Warning: {role}:", ui.text)
 
     def test_effort_cursor_returns_to_the_edited_choice(self):
         ui = self.screens(*TABLE, pick(WRITER), "enter", pick("Sol"), pick("High"), "enter",
@@ -930,6 +945,21 @@ class TableTests(TableHelpers):
         self.assertEqual(self.current(ui), "Extra High (default)")
         del self.orca.default_efforts["gpt-6.3-astra"]
         self.assertEqual(self.options(self.screens(*keys)), ["High", "Extra High"])
+
+    def test_equal_prices_follow_the_ticked_provider_order(self):
+        claude = [("claude", model) for model in ("sonnet", "claude-sonnet-5-5", "claude-sonnet-5")]
+        codex = [("codex", model) for model in ("gpt-6.2-sol", "gpt-6.1-sol")]
+        self.assertEqual(wizard.by_price(claude + codex), claude + codex)
+        self.assertEqual(wizard.by_price(codex + claude), codex + claude)
+
+    def test_dated_ids_and_new_versions_find_the_right_price(self):
+        self.assertEqual(wizard.price("claude-haiku-4-5-20251001"),
+                         wizard.PRICES["claude-haiku-4-5"])
+        # A new version borrows the newest listed price, not the first or the highest.
+        listed = {"claude-opus-4": 75, "claude-opus-5-5": 20, "claude-opus-4-8": 25}
+        with patch.dict(wizard.PRICES, listed, clear=True):
+            self.assertEqual(wizard.price("claude-opus-6"), 20)
+            self.assertEqual(wizard.price("opus"), 20)
 
     def test_display_names_never_collide(self):
         for provider, model, name in (
@@ -980,27 +1010,26 @@ class OrderTests(TableHelpers):
     def setUp(self):
         super().setUp()
         self.orca.providers = {"codex": CODEX, "claude": ["haiku", "sonnet", "opus", "fable"],
-                               "antigravity": ["flash", "pro"]}
+                               "antigravity": ["gemini-4-hydrogen", "gemini-4-neon"]}
 
-    def test_two_providers_show_two_lowest_each_higher_first(self):
-        for role in (READER, WRITER):
+    def test_two_providers_offer_two_each_in_one_price_order(self):
+        for role, models in ((READER, [SONNET, TERRA, LUNA, HAIKU]),
+                             (WRITER, [SOL, SONNET, TERRA, HAIKU])):
             ui = self.screens(*TWO, pick(role), "enter")
-            self.assertEqual(self.options(ui), [
-                "codex: GPT-6.1 Terra", "codex: GPT-6 Luna",
-                "claude: Claude Sonnet", "claude: Claude Haiku", "Others"])
+            self.assertEqual(self.options(ui), [*models, "Others"])
 
-    def test_three_providers_follow_ticked_order(self):
+    def test_three_providers_share_one_price_order(self):
         ui = self.screens(pick("Create new"), tick("antigravity"), tick("claude"), tick("codex"),
                           "enter", pick("Balanced"), pick(READER), "enter")
         self.assertEqual(self.options(ui)[:-1], [
-            "antigravity: pro", "antigravity: flash",
-            "claude: Claude Sonnet", "claude: Claude Haiku",
-            "codex: GPT-6.1 Terra", "codex: GPT-6 Luna"])
+            "antigravity: Gemini 4 Neon", "claude: Claude Sonnet", "antigravity: Gemini 4 Hydrogen",
+            "codex: GPT-6.1 Terra", "claude: Claude Haiku", "codex: GPT-6 Luna"])
 
     def test_provider_with_one_known_family_is_topped_up(self):
         self.orca.providers["claude"] = ["mystery", "haiku", "other"]
         ui = self.screens(*TWO, pick(READER), "enter")
-        self.assertEqual(self.options(ui)[2:-1], ["claude: Claude Haiku", "claude: mystery"])
+        self.assertEqual([line for line in self.options(ui) if line.startswith("claude")],
+                         ["claude: Claude Haiku", "claude: mystery"])
 
     def test_one_family_provider_still_gets_two(self):
         self.orca.providers["codex"] = ["gpt-6-sol", "gpt-6.2-sol", "gpt-6.1-sol"]
@@ -1010,18 +1039,14 @@ class OrderTests(TableHelpers):
                              ["codex: GPT-6.2 Sol", "codex: GPT-6.1 Sol"])
 
     def test_escalated_tops_up_and_takes_two_highest_elsewhere(self):
+        # Astra is already the highest codex model, so the next cheaper joins it.
         ui = self.screens(*TWO, pick(ESCALATED), "enter")
-        # Astra is already the highest codex model, so the next lower joins it.
-        self.assertEqual(self.options(ui)[:-1], [
-            "codex: GPT-6.3 Astra", "codex: GPT-6.2 Sol",
-            "claude: Claude Fable", "claude: Claude Opus"])
-        self.assertEqual(self.current(ui), "codex: GPT-6.3 Astra")
+        self.assertEqual(self.options(ui)[:-1], [ASTRA, FABLE, OPUS, SOL])
+        self.assertEqual(self.current(ui), ASTRA)
         ui = self.screens(pick("Create new"), tick("claude"), tick("codex"), "enter",
                           pick("Balanced"), pick(ESCALATED), "enter")
-        self.assertEqual(self.options(ui)[:-1], [
-            "claude: Claude Fable", "claude: Claude Opus",
-            "codex: GPT-6.3 Astra", "codex: GPT-6.2 Sol"])
-        self.assertEqual(self.current(ui), "claude: Claude Opus")
+        self.assertEqual(self.options(ui)[:-1], [FABLE, ASTRA, OPUS, SOL])
+        self.assertEqual(self.current(ui), OPUS)
 
     def test_others_orders_families_versions_and_unknowns(self):
         self.orca.providers = {"claude": [
@@ -1030,8 +1055,8 @@ class OrderTests(TableHelpers):
         ui = self.screens(pick("Create new"), tick("claude"), tick("other"), "enter",
                           pick("Balanced"), pick(READER), "enter", pick("Others"))
         self.assertEqual(self.options(ui), [
-            "claude: Claude Opus", "claude: Claude Sonnet", "claude: Claude 5.5 Sonnet",
-            "claude: Claude 4.6 Sonnet", "claude: Claude 4.5 Haiku", "claude: zed",
+            "claude: Claude Opus", "claude: Claude 4.6 Sonnet", "claude: Claude Sonnet",
+            "claude: Claude 5.5 Sonnet", "claude: Claude 4.5 Haiku", "claude: zed",
             "claude: alpha", "other: b", "other: a", "Direct (no worker)"])
         self.assertNotRegex(ui.text.lower(), "cheap|price|cost|\\$")
 
@@ -1039,7 +1064,7 @@ class OrderTests(TableHelpers):
 class SlotTests(TableHelpers):
     def setUp(self):
         super().setUp()
-        self.orca.providers["antigravity"] = ["flash", "pro"]
+        self.orca.providers["antigravity"] = ["gemini-4-hydrogen", "gemini-4-neon"]
 
     def test_four_slots_with_blanks(self):
         ui = self.screens(*TWO, pick(READER))
@@ -1051,7 +1076,9 @@ class SlotTests(TableHelpers):
         self.assertEqual(self.current(ui).split()[0], "Default")
 
     def test_longer_chain_shows_every_slot(self):
-        self.patch(patch.dict(rc.FAMILIES, {name: rc.FAMILIES["claude"] for name in "de"}))
+        tiers = MODEL_DATA["tiers"]
+        rc.write(self.tmp / "models.json",
+                 dict(MODEL_DATA, tiers=dict(tiers, d=tiers["claude"], e=tiers["claude"])))
         self.orca.providers.update(d=CLAUDE, e=CLAUDE)
         ui = self.screens(pick("Create new"), *map(tick, ("codex", "claude", "antigravity")),
                           tick("] d"), tick("] e"), "enter", pick("Balanced"), pick(WRITER))
@@ -1064,7 +1091,7 @@ class SlotTests(TableHelpers):
         ui = self.screens(*script)
         self.assertEqual(self.current(ui).split()[:3], ["Fallback", "1", "GPT-6"])
         data, _ = self.save(*script, pick("Confirm"))
-        for role in ("writer", "examiner", "fixer"):
+        for role in ("writer", "fixer"):
             self.assertEqual(data["roles"][role], [
                 route("codex", "gpt-6.2-sol"), route("codex", "gpt-6-luna", "low")])
         self.assertEqual(len(data["roles"]["reader"]), 1)
@@ -1076,7 +1103,7 @@ class SlotTests(TableHelpers):
             self.assertNotIn("Remove", self.screens(*TWO, pick(WRITER), pick(name)).text)
         script = (*THREE, pick(WRITER), pick("Fallback 1"), *REMOVE)
         ui = self.screens(*script)
-        self.assertEqual(self.rows(ui)[1:3], ["Fallback 1 pro Medium", "- - -"])
+        self.assertEqual(self.rows(ui)[1:3], ["Fallback 1 Gemini 4 Neon Medium", "- - -"])
         self.assertEqual(self.current(ui).split()[:2], ["Fallback", "1"])
         data, _ = self.save(*script, pick("Confirm"))
         before = self.draft("balanced", ("codex", "claude", "antigravity"))
@@ -1089,10 +1116,10 @@ class SlotTests(TableHelpers):
         ui = self.screens(*script)
         self.assertEqual(self.rows(ui), ["Default Direct -", "Confirm"])
         self.assertIn("fallbacks are not used", ui.text)
-        data, _ = self.save(*script, "enter", pick("codex: GPT-6 Luna"), pick("Low"),
+        data, _ = self.save(*script, "enter", pick("codex: GPT-6.1 Terra"), pick("Low"),
                             pick("Confirm"))
         self.assertEqual(data["roles"]["writer"],
-                         [route("codex", "gpt-6-luna", "low"), route("claude", "sonnet")])
+                         [route("codex", "gpt-6.1-terra", "low"), route("claude", "sonnet")])
 
     def test_duplicate_fallback_is_refused(self):
         script = (*TWO, pick(WRITER), pick("Fallback 1"), *other("codex: GPT-6.2 Sol", "Medium"))
@@ -1110,16 +1137,17 @@ class SlotTests(TableHelpers):
 
     def test_tight_table_drops_the_provider_before_fallback_names(self):
         self.orca.providers = {
-            "antigravity": ["gemini-3.5-flash", "gemini-3.1-pro"],
+            "antigravity": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
             "claude": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"], "codex": CODEX}
         keys = (pick("Create new"), tick("antigravity"), tick("claude"), tick("codex"), "enter",
                 pick("Balanced"))
         rows = self.rows(self.screens(*keys))
-        for row_text, fallback in zip(rows, ("5.5 Haiku", "5.5 Sonnet", "5.5 Opus")):
+        for row_text, fallback in zip((rows[0], rows[1], rows[3]),
+                                      ("5.5 Haiku", "5.5 Sonnet", "5.5 Opus")):
             self.assertIn("Claude " + fallback + ", ...", row_text)
             self.assertNotIn("antigravity:", row_text)
         wide = self.rows(self.screens(*keys, size=(120, 24)))
-        self.assertIn("antigravity: Gemini 3.5 Flash", wide[0])
+        self.assertIn("antigravity: Gemini 4 Hydrogen", wide[0])
 
     def test_default_equal_to_a_fallback_drops_it_with_notice(self):
         script = (*TWO, pick(WRITER), pick("Default"), pick("claude: Claude Sonnet"),
@@ -1139,11 +1167,11 @@ class SlotTests(TableHelpers):
         self.assertIn("esc discards changes", ui.frames[-1][-1])
         self.assertEqual(self.current(ui).split()[:2], ["Fallback", "1"])
         ui = self.screens(*edit, "back")
-        self.assertIn("Writer, examiner, fixer", self.current(ui))
+        self.assertIn("Writer, fixer", self.current(ui))
         self.assertIn("Claude Sonnet", self.current(ui))
         self.assertNotIn("edited", ui.text)
         ui = self.screens(*edit, pick("Confirm"))
-        self.assertTrue(self.current(ui).startswith("Writer, examiner, fixer *"))
+        self.assertTrue(self.current(ui).startswith("Writer, fixer *"))
         # Only this visit's changes are discarded.
         data, _ = self.save(*edit, pick("Confirm"), pick(WRITER), pick("Fallback 1"), *REMOVE,
                             "back")
@@ -1168,22 +1196,13 @@ class SlotTests(TableHelpers):
 
     def test_fallback_model_page_and_effort_default(self):
         ui = self.screens(*TWO, pick(WRITER), pick("Fallback 1"))
-        self.assertIn("Choose Writer, examiner, fixer fallback 1 model", ui.text)
+        self.assertIn("Choose Writer, fixer fallback 1 model", ui.text)
         self.assertEqual(self.options(ui)[-2:], ["Others", "Remove this fallback"])
         self.assertEqual(self.current(ui), "claude: Claude Sonnet")
         self.assertNotIn("Direct", self.screens(*TWO, pick(WRITER), pick("Fallback 1"),
                                                 pick("Others")).text)
         ui = self.screens(*TWO, pick(WRITER), pick("Fallback 1"), "enter")
         self.assertEqual(self.current(ui), "Medium (default)")
-
-    def test_unequal_chains_show_mixed(self):
-        self.orca.providers = {"codex": CODEX, "claude": CLAUDE}
-        self.orca.efforts["opus"] = ["medium"]
-        start = (pick("Create new"), tick("codex"), tick("claude"), "enter", pick("Quality"))
-        self.assertTrue(self.rows(self.screens(*start))[1].endswith("mixed"))
-        self.assertEqual(self.rows(self.screens(*start, pick(WRITER)))[1:4], [
-            "Fallback 1 writer: Claude Opus Medium", "examiner: none -",
-            "fixer: Claude Opus Medium"])
 
     def test_long_names_wrap_on_the_slot_page(self):
         long = "a-very-long-model-name-" + "x" * 70 + "end"
@@ -1193,6 +1212,318 @@ class SlotTests(TableHelpers):
                           pick("Medium"))
         self.assertTrue(all(len(line) < 80 for frame in ui.frames for line in frame))
         self.assertIn("xend", "".join(ui.text.split()))
+
+
+REAL = {
+    "claude": ["haiku", "sonnet", "opus", "fable", "claude-opus-5-5", "claude-opus-5",
+               "claude-sonnet-5-5"],
+    "codex": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna",
+              "gpt-5.6-sol"],
+    "antigravity": ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "claude-opus-5-5",
+                    "claude-sonnet-5-5"],
+}
+SONNET, HAIKU = "claude: Claude Sonnet", "claude: Claude Haiku"
+OPUS, FABLE = "claude: Claude Opus", "claude: Claude Fable"
+ASTRA, SOL = "codex: GPT-6.3 Astra", "codex: GPT-6.2 Sol"
+TERRA, LUNA = "codex: GPT-6.1 Terra", "codex: GPT-6 Luna"
+
+
+class PriceTests(TableHelpers):
+    def setUp(self):
+        super().setUp()
+        self.orca.providers = {name: list(models) for name, models in REAL.items()}
+
+    def start(self, template, *providers):
+        return (pick("Create new"), *map(tick, providers), "enter", pick(template.title()))
+
+    def page(self, template, providers, role, name="Default"):
+        ui = self.screens(*self.start(template, *providers), pick(role), pick(name))
+        return [line for line in self.options(ui)
+                if line not in ("Others", "Remove this fallback")]
+
+    def test_balanced_suggestions_claude_and_codex(self):
+        for providers, pages in {
+            ("claude", "codex"): ([SONNET, TERRA, HAIKU, LUNA], [SONNET, SOL, TERRA, HAIKU],
+                                  [SOL, TERRA, SONNET, HAIKU], [FABLE, ASTRA, OPUS, SOL]),
+            ("codex", "claude"): ([SONNET, TERRA, LUNA, HAIKU], [SOL, SONNET, TERRA, HAIKU],
+                                  [SONNET, HAIKU, SOL, TERRA], [ASTRA, FABLE, OPUS, SOL]),
+        }.items():
+            for role, models in zip((READER, WRITER, EXAMINER, ESCALATED), pages):
+                with self.subTest(providers=providers, role=role):
+                    self.assertEqual(self.page("balanced", providers, role), models)
+
+    def test_quality_suggestions_claude_and_codex(self):
+        for providers, pages in {
+            ("claude", "codex"): ([SONNET, SOL, TERRA, HAIKU], [ASTRA, OPUS, SONNET, SOL],
+                                  [ASTRA, SOL, OPUS, SONNET], [FABLE, ASTRA, OPUS, SOL]),
+            ("codex", "claude"): ([SOL, SONNET, TERRA, HAIKU], [ASTRA, OPUS, SOL, SONNET],
+                                  [OPUS, SONNET, ASTRA, SOL], [ASTRA, FABLE, OPUS, SOL]),
+        }.items():
+            for role, models in zip((READER, WRITER, EXAMINER, ESCALATED), pages):
+                with self.subTest(providers=providers, role=role):
+                    self.assertEqual(self.page("quality", providers, role), models)
+
+    def test_real_antigravity_names(self):
+        providers = ("claude", "antigravity")
+        sonnet, hydrogen = "antigravity: Claude 5.5 Sonnet", "antigravity: Gemini 4 Hydrogen"
+        self.assertEqual(self.page("balanced", providers, READER),
+                         [SONNET, sonnet, hydrogen, HAIKU])
+        self.assertEqual(self.page("balanced", providers, WRITER),
+                         ["antigravity: Gemini 4 Neon", SONNET, sonnet, HAIKU])
+        self.assertEqual(self.page("balanced", providers, ESCALATED), [
+            FABLE, OPUS, "antigravity: Claude 5.5 Opus", "antigravity: Gemini 4 Carbon"])
+
+    def test_antigravity_templates_use_gemini_4(self):
+        hydrogen, neon, carbon = (f"gemini-4-{name}" for name in ("hydrogen", "neon", "carbon"))
+        for template, expected in (("economy", [hydrogen, neon, neon, neon, neon]),
+                                   ("balanced", [hydrogen, neon, neon, neon, carbon]),
+                                   ("quality", [neon, carbon, carbon, carbon, carbon])):
+            with self.subTest(template):
+                roles = self.draft(template, ("antigravity",))["roles"]
+                self.assertEqual([roles[role][0]["model"] for role in rc.ROLES], expected)
+
+    def test_every_template_route_is_on_the_first_page(self):
+        self.orca.providers["antigravity"] += ["gemini-3.8-flash", "gemini-3.1-pro"]
+        groups = dict(zip((READER, WRITER, EXAMINER, ESCALATED), rc.CUSTOM_GROUPS))
+        combos = [c for n in (1, 2, 3) for c in itertools.permutations(REAL, n)]
+        for template, providers in itertools.product(("balanced", "economy", "quality"), combos):
+            data = self.draft(template, providers)
+            ui = FakeUI()
+            screen = wizard.Wizard(ui, self.store, None)
+            screen.providers, screen.draft, screen.data = list(providers), data, data
+            screen.catalog = wizard.OnceCatalog(self.store.base, list(providers))
+            for group, roles in enumerate(groups.values()):
+                for slot, wanted in enumerate(data["roles"][roles[0]]):
+                    if wanted == rc.DIRECT:
+                        continue
+                    with self.subTest(template=template, providers=providers, group=group,
+                                      slot=slot):
+                        offered = screen.suggestions(group, slot)
+                        for route in data["roles"][roles[0]]:
+                            self.assertIn((route["agent"], route["model"]), offered)
+
+    def test_others_is_ordered_by_price_across_providers(self):
+        ui = self.screens(*self.start("balanced", "claude", "codex"), pick(EXAMINER),
+                          pick("Default"), pick("Others"))
+        self.assertEqual(self.options(ui)[:-1], [
+            FABLE, ASTRA, "codex: GPT-5.6 Sol", "claude: Claude 5 Opus", OPUS,
+            "claude: Claude 5.5 Opus", SONNET, "claude: Claude 5.5 Sonnet", SOL,
+            "codex: GPT-6.1 Sol", TERRA, HAIKU, LUNA])
+        self.assertNotIn("$", ui.text)
+
+    def test_unlisted_ids_take_their_family_price_or_go_last(self):
+        self.orca.providers = {"claude": ["mystery", "claude-haiku-4-5", "claude-opus-6",
+                                          "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]}
+        ui = self.screens(*self.start("balanced", "claude"), pick(READER), pick("Default"),
+                          pick("Others"))
+        self.assertEqual(self.options(ui)[:-1], [
+            "Claude 6 Opus", "Claude 5.5 Sonnet", "Claude 4.5 Haiku",
+            "claude-haiku-4-5-20251001", "mystery"])
+
+    def test_a_model_chosen_from_others_stays_listed(self):
+        for role in (WRITER, ESCALATED):
+            with self.subTest(role):
+                ui = self.screens(*self.start("balanced", "claude", "codex"),
+                                  *slot(role, "Default", *other("codex: GPT-5.6 Sol", "Low")),
+                                  pick(role), pick("Default"))
+                self.assertEqual(self.current(ui), "codex: GPT-5.6 Sol")
+
+    def test_cursor_is_on_the_current_model(self):
+        for role in (READER, WRITER, EXAMINER, ESCALATED):
+            with self.subTest(role):
+                ui = self.screens(*self.start("quality", "claude", "codex"), pick(role),
+                                  pick("Default"))
+                self.assertNotEqual(self.current(ui), "Others")
+
+
+class ExaminerTests(TableHelpers):
+    def test_template_groups_share_tier_and_effort(self):
+        for template in ("balanced", "economy", "quality"):
+            roles = rc.read(rc.TEMPLATES / (template + ".json"))["roles"]
+            for group in rc.CUSTOM_GROUPS:
+                with self.subTest(template=template, group=group):
+                    self.assertEqual(len({(roles[r]["tier"], roles[r]["effort"])
+                                          for r in group}), 1)
+
+    def test_groups_and_custom_draft_take_four_routes(self):
+        self.assertEqual(rc.CUSTOM_GROUPS, (("reader",), ("writer", "fixer"), ("examiner",),
+                                            ("escalated-fixer",)))
+        catalog = wizard.OnceCatalog(self.store.base, ["codex"])
+        choices = [route("codex", model) for model in CODEX]
+        data = rc.custom_draft(["codex"], catalog, choices)
+        self.assertEqual([data["roles"][r][0] for r in rc.ROLES],
+                         [choices[0], choices[1], choices[2], choices[1], choices[3]])
+        self.assertEqual(list(data["roles"]), [*rc.ROLES, rc.AUDITOR])
+        for wrong in (choices[:3], choices + choices[:1]):
+            with self.assertRaisesRegex(ValueError, "exactly 4 routes"):
+                rc.custom_draft(["codex"], catalog, wrong)
+
+    def test_draft_examiner_prefers_another_provider(self):
+        for providers in (("claude", "codex"), ("codex", "claude")):
+            with self.subTest(providers):
+                roles = self.draft("balanced", providers)["roles"]
+                self.assertEqual([r["agent"] for r in roles["writer"]], list(providers))
+                self.assertEqual([r["agent"] for r in roles["examiner"]], list(providers[::-1]))
+                self.assertEqual([r["agent"] for r in roles["fixer"]], list(providers))
+        self.assertEqual(self.draft("balanced", ("claude",))["roles"]["examiner"],
+                         self.draft("balanced", ("claude",))["roles"]["writer"])
+
+    def test_direct_writer_leaves_examiner_order(self):
+        self.orca.efforts.update({m: ["high"] for m in ("opus", "gpt-6.3-astra")})
+        template = rc.read(rc.TEMPLATES / "quality.json")
+        template["roles"]["writer"]["effort"] = "low"
+        template["roles"]["examiner"]["effort"] = "high"
+        folder = self.tmp / "templates"
+        folder.mkdir()
+        rc.write(folder / "quality.json", template)
+        with patch.object(rc, "TEMPLATES", folder):
+            roles = self.draft("quality", ("claude", "codex"))["roles"]
+        self.assertEqual(roles["writer"], [rc.DIRECT])
+        self.assertEqual([r["agent"] for r in roles["examiner"]], ["claude", "codex"])
+
+    def test_four_rows_fit_80_by_24(self):
+        ui = self.screens(*TWO)
+        self.assertEqual([line.split("  ")[0] for line in self.rows_raw(ui)],
+                         [READER, WRITER, EXAMINER, ESCALATED, "Confirm"])
+        self.assertNotIn("more below", ui.text)
+
+    def rows_raw(self, ui):
+        return [line for line in self.options(ui) if line and not line.startswith("Role ")]
+
+    def test_editing_writer_leaves_examiner_and_page_follows_writer(self):
+        # Codex is ticked first, so it writes and Claude examines.
+        row = "Examiner claude: Claude Sonnet Medium GPT-6.2 Sol"
+        self.assertEqual(self.rows(self.screens(*TWO))[2], row)
+        script = (*TWO, *slot(WRITER, "Default", *other("claude: Claude Opus", "Low")))
+        self.assertEqual(self.rows(self.screens(*script))[2], row)
+        ui = self.screens(*TWO, pick(EXAMINER), pick("Default"))
+        self.assertTrue(self.options(ui)[0].startswith("claude:"), self.options(ui))
+        ui = self.screens(*script, pick(EXAMINER), pick("Default"))
+        self.assertTrue(self.options(ui)[0].startswith("codex:"), self.options(ui))
+
+    def test_saves_different_writer_and_examiner(self):
+        data, _ = self.save(*TWO, *slot(EXAMINER, "Default", *other("claude: Claude Opus", "High")),
+                            *slot(EXAMINER, "Fallback 1", pick("Remove this fallback")))
+        self.assertEqual(data["roles"]["examiner"], [route("claude", "opus", "high")])
+        self.assertEqual(data["roles"]["writer"],
+                         [route("codex", "gpt-6.2-sol"), route("claude", "sonnet")])
+        self.assertEqual(data["roles"]["fixer"], data["roles"]["writer"])
+
+
+class ModelDataTests(TableHelpers):
+    def write_models(self, data):
+        path = self.tmp / "models.json"
+        path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+
+    def changed(self, *keys, value):
+        data = json.loads(json.dumps(MODEL_DATA))
+        target = data
+        for key in keys[:-1]:
+            target = target[key]
+        target[keys[-1]] = value
+        return data
+
+    def broken(self):
+        without = {key: value for key, value in MODEL_DATA.items() if key != "prices"}
+        two_tiers = self.changed("tiers", "codex", value={"light": "a", "standard": "b"})
+        yield "missing", None, "not found"
+        yield "not JSON", "{", "not valid JSON"
+        yield "not an object", [], "prices_checked, tiers and prices"
+        yield "missing key", without, "prices_checked, tiers and prices"
+        yield "extra key", dict(MODEL_DATA, other=1), "prices_checked, tiers and prices"
+        yield "empty date", self.changed("prices_checked", value=""), "prices_checked"
+        yield "no providers", self.changed("tiers", value={}), "tiers"
+        yield "two tiers", two_tiers, "light, standard and advanced"
+        yield "empty tier", self.changed("tiers", "codex", "light", value=" "), "codex"
+        yield "no prices", self.changed("prices", value={}), "prices"
+        for price in (0, -1, "3", True, None, float("nan"), float("inf")):
+            yield f"price {price!r}", self.changed("prices", "gpt-6-sol", value=price), "gpt-6-sol"
+
+    def test_shipped_file_is_valid(self):
+        with patch.object(rc, "MODELS", SHIPPED_MODELS):
+            self.assertEqual(set(rc.load_models()), {"prices_checked", "tiers", "prices"})
+
+    def test_invalid_file_stops_drafting_and_the_wizard(self):
+        for label, data, problem in self.broken():
+            with self.subTest(label):
+                (self.tmp / "models.json").unlink(missing_ok=True)
+                if data is not None:
+                    self.write_models(data)
+                with self.assertRaisesRegex(ValueError, "models.json: .*" + problem):
+                    rc.draft("balanced", [], None)
+                before = self.snapshot()
+                code, result, ui = self.interact("enter")
+                self.assertEqual((code, result["outcome"]), (2, "error"))
+                self.assertIn("models.json", result["message"])
+                self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.orca.calls, [])
+
+    def test_launcher_reports_invalid_file_without_opening_a_terminal(self):
+        self.write_models("{")
+        before = self.snapshot()
+        code, result, output = self.main(
+            "--launch", "--cli", "claude", "--as-role", "coordinator",
+            wait=lambda handle, ms: self.fail("waited"))
+        self.assertEqual((code, result["outcome"]), (2, "error"))
+        self.assertIn("models.json: not valid JSON", result["message"])
+        self.assertNotIn(str(self.tmp), output)
+        self.assertEqual((self.snapshot(), self.orca.calls), (before, []))
+        self.assertEqual(list(self.runs.iterdir()), [])
+
+    def test_one_tier_rule_for_every_provider(self):
+        tiers = {name: {"standard": word} for name, word in
+                 (("codex", "gpt-6.2-sol"), ("claude", "sonnet"), ("other", "max"))}
+        for provider, models, expected in (
+                ("codex", ["gpt-6.2-sol", "gpt-6-sol"], "gpt-6.2-sol"),
+                ("codex", ["gpt-6-sol"], None),
+                ("claude", ["sonnet", "claude-sonnet-5"], "sonnet"),
+                ("claude", ["claude-sonnet-5", "claude-opus-5"], "claude-sonnet-5"),
+                ("claude", ["claude-sonnet-5", "claude-sonnet-4-6"], None),
+                ("other", ["other-max-1"], "other-max-1"),
+                ("unlisted", ["sonnet"], None)):
+            with self.subTest(provider=provider, models=models):
+                self.assertEqual(rc.tier_model(provider, "standard", models, tiers), expected)
+
+    def test_editing_only_the_file_adopts_a_new_model(self):
+        self.orca.providers = {"claude": ["haiku", "sonnet", "opus", "claude-mythos-6"]}
+        start = (pick("Create new"), tick("claude"), "enter", pick("Balanced"))
+
+        def observe():
+            writer = self.draft("balanced", ("claude",))["roles"]["writer"][0]["model"]
+            first = self.options(self.screens(*start, pick(WRITER), "enter"))
+            others = self.options(self.screens(*start, pick(WRITER), "enter", pick("Others")))
+            return writer, first, others
+
+        writer, first, others = observe()
+        self.assertEqual(writer, "sonnet")
+        self.assertNotIn("Claude 6 Mythos", first)
+        self.assertEqual(others[-2], "Claude 6 Mythos")  # Unpriced, so last before Direct.
+        data = self.changed("tiers", "claude", "standard", value="mythos")
+        data["prices"]["claude-mythos-6"] = 1000
+        self.write_models(data)
+        writer, first, others = observe()
+        self.assertEqual(writer, "claude-mythos-6")
+        self.assertEqual(first[0], "Claude 6 Mythos")
+        self.assertEqual(others[0], "Claude 6 Mythos")
+        self.assertEqual(wizard.pretty("claude", "mythos"), "Claude Mythos")
+
+    def test_task_routing_draft_points_to_routing_config(self):
+        path = SKILLS / "task-routing/scripts/routing_config.py"
+        spec = importlib.util.spec_from_file_location("task_routing_config", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertFalse((SKILLS / "task-routing/models.json").exists())
+        with self.assertRaisesRegex(ValueError, "models.json.*routing-config"):
+            module.draft("balanced", [], None)
+
+    def test_no_model_names_in_python(self):
+        words = {part for model in MODEL_DATA["prices"] for part in model.split("-")[1:]
+                 if part.isalpha()}
+        for name in ("wizard.py", "routing_config.py", "route.py"):
+            source = (SCRIPTS / name).read_text(encoding="utf-8").lower()
+            for word in sorted(words):
+                with self.subTest(file=name, word=word):
+                    self.assertNotRegex(source, rf"\b{word}\b")
 
 
 class KeyTests(unittest.TestCase):

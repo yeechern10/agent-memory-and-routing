@@ -43,22 +43,24 @@ With task-routing installed, rerun memory-init once to update existing startup g
 
 With automatic routing active, the coordinator splits mixed stages into design, implementation and review. Substantial implementation goes to a writer by default and independent research goes to a reader. The coordinator explains exceptions, keeps small deterministic tasks local and requests an independent examiner when required by the preset. Dispatch depends on the host agent following the skill. The resolver only returns a decision.
 
-routing-config includes a terminal wizard for these choices. After a template it shows an editable table of the three role groups, and its Custom starts from Balanced. In Orca the coordinator opens it in a new terminal and receives a short result. Elsewhere run `scripts/wizard.py --cli claude` from the installed skill with uv, using your orchestrator ID. Run that command from the project root. Nothing is written before you choose Apply. The chat flow remains available.
+routing-config includes a terminal wizard for these choices. After a template it shows an editable table of four rows, and its Custom starts from Balanced. In Orca the coordinator opens it in a new terminal and receives a short result. Elsewhere run `scripts/wizard.py --cli claude` from the installed skill with uv, using your orchestrator ID. Run that command from the project root. Nothing is written before you choose Apply. The chat flow remains available.
 
-Choose **Custom** for three model and effort selections. Pick one for reading, one for writing, reviewing and fixing, and one for escalated fixes. Supported hosts show clickable choices. Text-only hosts accept three short answers together. Custom uses Balanced review and worker limits and keeps memory auditing local. Ask for advanced settings to adjust individual roles.
+Choose **Custom** for four model and effort selections. Pick one for reading, one for writing and fixing, one for examining, and one for escalated fixes. Supported hosts show clickable choices. Text-only hosts accept four short answers together. Custom uses Balanced review and worker limits and keeps memory auditing local. Ask for advanced settings to adjust individual roles.
 
-New drafts use the selected providers' available models and effort levels. Existing presets stay unchanged. These preferences do not guarantee a particular price or quota saving. Older installed versions reject presets saved without the general role, so update every project that shares presets.
+New drafts use the selected providers' available models and effort levels. With two or more providers, the examiner tries a different provider than the writer's first. Existing presets stay unchanged. These preferences do not guarantee a particular price or quota saving. Older installed versions reject presets saved without the general role, so update every project that shares presets.
 
-| Codex role | Economy | Balanced (default) | Quality |
+| Role | Economy | Balanced (default) | Quality |
 | --- | --- | --- | --- |
-| Reader | 6 Luna low | 6 Luna medium | 6.2 Sol medium |
-| Writer and fixer | 6.2 Sol low | 6.2 Sol medium | 6.3 Astra medium |
-| Examiner | 6.2 Sol low | 6.2 Sol medium | 6.3 Astra high |
-| Escalated fixer | 6.2 Sol medium | 6.3 Astra medium | 6.3 Astra high |
+| Reader | Light, low | Light, medium | Standard, medium |
+| Writer and fixer | Standard, low | Standard, medium | Advanced, medium |
+| Examiner | Standard, low | Standard, medium | Advanced, high |
+| Escalated fixer | Standard, medium | Advanced, medium | Advanced, high |
 | Maximum workers | 2 | 3 | 4 |
 | Review | Minimal | Risk-based | Strict |
 
-Claude drafts use Haiku, Sonnet and Opus families. Antigravity drafts use Flash and Pro families. Review warnings before saving. Missing or ambiguous models and unavailable effort levels leave that provider out of the affected role. An empty role runs locally. You can choose a verified replacement manually.
+Each provider's light, standard and advanced model is named in [models.json](skills/routing-config/models.json), with the list prices that order the wizard's model lists. Review warnings before saving. Missing or ambiguous models and unavailable effort levels leave that provider out of the affected role. An empty role runs locally. You can choose a verified replacement manually.
+
+**When a new model is released**, add its price to `models.json` in the routing-config skill. Change a tier there to use the model in templates. A tier can be an exact ID or a family word such as `sonnet`. If a word matches two models and neither ID is the word itself, templates skip that provider with a warning, so set the exact ID instead. Existing presets stay as they are.
 
 ## Global rules
 

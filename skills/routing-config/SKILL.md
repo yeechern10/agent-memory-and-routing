@@ -30,25 +30,28 @@ Use this flow if the user cannot run the terminal wizard or prefers chat. Use th
 
 1. Run `list`. Offer existing presets, new or skip. With no presets go straight to provider selection unless the user already chose. Skip preserves settings.
 2. Let the user select providers in priority order or choose direct execution. Use checkboxes if supported. Query and display only selected providers. Ask before changing selection.
-3. Offer Balanced (default), Economy, Quality or Custom before showing any role table. For a template run `draft balanced --providers ID ...` with the chosen template and IDs. Flag skipped routes. Never substitute a different provider, model or effort without approval.
-4. For Custom follow the three choices below. For any draft show one compact review with the settings in one line. Offer save and load for this project, save only, edit or skip. Only show individual role overrides, fallback chains, verification and concurrency controls on request.
+3. Offer Balanced (default), Economy, Quality or Custom before showing any role table. For a template run `draft balanced --providers ID ...` with the chosen template and IDs. With two or more providers the draft tries another provider than the writer's first for the examiner. Flag skipped routes. Never substitute a different provider, model or effort without approval.
+4. For Custom follow the four choices below. For any draft show one compact review with the settings in one line. Offer save and load for this project, save only, edit or skip. Only show individual role overrides, fallback chains, verification and concurrency controls on request.
 5. Save the approved JSON via stdin to `save NAME` only with explicit consent. Use `load NAME` for project selection or `load NAME --default` for an explicitly requested CLI default. Project selection wins. Repair only invalid choices.
 
 Before loading any new or saved preset, label the choice "Load and enable automatic routing for this CLI". Workers can consume quota. Use `load NAME --manual` if the user wants manual routing. Save alone and skip preserve the mode. After a successful load, report and use the returned `enabled` value immediately. Do not dispatch during setup.
 
 ## Custom
 
-Run `models --providers ID ...` for the selected providers. Ask exactly three questions together in one interactive form when supported. Each option combines model and effort, plus provider if needed.
+Run `models --providers ID ...` for the selected providers. Ask exactly four questions together in one interactive form when supported. Each option combines model and effort, plus provider if needed.
 
-| Group | Suggested Codex choice if available |
+Suggest by tier. `tiers` in `<skill-dir>/models.json` names each provider's current light, standard and advanced model, as an exact id or a word found in one catalog id.
+
+| Group | Suggested tier and effort if available |
 | --- | --- |
-| Reader | GPT-6 Luna medium |
-| Writer, examiner, fixer | GPT-6.2 Sol medium |
-| Escalated fixer | GPT-6.3 Astra high |
+| Reader | Light, medium |
+| Writer, fixer | Standard, medium |
+| Examiner | Standard, medium, from a different provider than the writer when one is selected |
+| Escalated fixer | Advanced, high |
 
-Offer up to three verified pairs per group, Direct and More. More opens all verified choices for that group only. Accept other supported combinations. For text-only chat accept three short option IDs in order. Keep the review to the same three rows. Keep the memory auditor local. Use Balanced limits and risk-based review unless explicitly customized.
+Offer up to two verified pairs per group, Direct and More, so each question fits hosts that allow four options. For the examiner, list pairs from other providers than the suggested writer first. More opens all verified choices for that group only. Accept other supported combinations. For text-only chat accept four short option IDs in order. Keep the review to the same four rows. Keep the memory auditor local. Use Balanced limits and risk-based review unless explicitly customized.
 
-Pipe a JSON array of three routes in row order to `draft custom --providers ID ...` via stdin. Each route is `{"agent":"codex","model":"gpt-6-luna","effort":"medium"}` or `{"agent":"direct"}`. Use the returned preset for review and saving. Standard service only. If a catalog is unavailable, offer retry or revise selection.
+Pipe a JSON array of four routes in row order to `draft custom --providers ID ...` via stdin. Each route is `{"agent":"codex","model":"gpt-6-luna","effort":"medium"}` or `{"agent":"direct"}`. Use the returned preset for review and saving. Standard service only. If a catalog is unavailable, offer retry or revise selection.
 
 ## Conversation shortcuts
 

@@ -22,11 +22,11 @@ import routing_config as rc  # noqa: E402
 
 TEMPLATE_LABELS = (("Balanced (default)", "balanced"), ("Economy", "economy"),
                    ("Quality", "quality"), ("Custom", "custom"))
-ROW_NAMES = ("Reader", "Writer, examiner, fixer", "Escalated fixer")
-# Lowest first: list price for Claude, tier order for the others.
-FAMILY_ORDER = {"claude": ("haiku", "sonnet", "opus", "fable"),
-                "codex": ("luna", "terra", "sol", "astra"),
-                "antigravity": ("flash", "pro")}
+ROW_NAMES = ("Reader", "Writer, fixer", "Examiner", "Escalated fixer")
+# Filled from models.json when the wizard starts. Prices only order lists and are never shown.
+PRICES = {}
+FAMILY_NAMES = set()
+CLAUDE_ALIASES = set()
 EFFORT_NAMES = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High"}
 OUTPUT_FIELDS = ("outcome", "preset", "scope", "mode")
 SUCCESS = ("applied", "saved", "cancelled")
@@ -282,6 +282,20 @@ class OnceCatalog(rc.Catalog):
 # Screens
 
 
+def use_models(data):
+    """Take prices, and the family words in their ids, from models.json."""
+    PRICES.clear()
+    FAMILY_NAMES.clear()
+    CLAUDE_ALIASES.clear()
+    PRICES.update(data["prices"])
+    for model in PRICES:
+        words = [word for word in model.split("-")[1:] if word.isalpha()]
+        if words:
+            FAMILY_NAMES.add(words[-1])
+            if model.startswith("claude-"):
+                CLAUDE_ALIASES.add(words[-1])
+
+
 def pretty(provider, model):
     """A readable name for a known id pattern, else the id itself."""
     match = re.fullmatch(r"gpt-(\d+(?:\.\d+)?)-([a-z]+)", model)
@@ -294,7 +308,7 @@ def pretty(provider, model):
     match = re.fullmatch(r"gemini-(\d+(?:\.\d+)?)-([a-z]+)", model)
     if match:
         return f"Gemini {match[1]} {match[2].title()}"
-    if provider == "claude" and model in FAMILY_ORDER["claude"]:
+    if provider == "claude" and model in CLAUDE_ALIASES:
         return f"Claude {model.title()}"
     return model
 
@@ -315,9 +329,9 @@ def effort_name(effort):
     return clean(EFFORT_NAMES.get(effort, effort.title()))
 
 
-def family(provider, model):
+def family(model):
     words = re.split(r"[^a-z0-9]+", model.lower())
-    return next((name for name in FAMILY_ORDER.get(provider, ()) if name in words), None)
+    return next((word for word in words if word in FAMILY_NAMES), None)
 
 
 def version(model):
@@ -326,22 +340,65 @@ def version(model):
     return [n for n in numbers if n < 1_000_000], -len(model)
 
 
-def ordered(provider, models):
-    """Highest family first, its alias then newest; unknown ids follow in catalog order."""
-    order = FAMILY_ORDER.get(provider, ())
-    known = [model for model in models if family(provider, model)]
-    known.sort(key=lambda model: (order.index(family(provider, model)),
-                                  model == family(provider, model), version(model)), reverse=True)
-    return known + [model for model in models if model not in known]
+def price(model):
+    """The listed price, else that of the newest listed model in the family, else None."""
+    base = re.sub(r"\[.*?\]|-\d{8}$", "", model.lower())
+    if base in PRICES:
+        return PRICES[base]
+    listed = [known for known in PRICES if family(known) == family(base)]
+    return PRICES[max(listed, key=version)] if listed else None
 
 
-def representatives(provider, models):
-    """One id per known family, highest first: the bare alias, else the newest."""
+def by_price(pairs):
+    """(provider, model), dearest first; ties: given provider order, alias, newest. Unknown last."""
+    providers = [provider for provider, _ in pairs]
+    priced = [pair for pair in pairs if price(pair[1]) is not None]
+    priced.sort(key=lambda pair: (price(pair[1]), -providers.index(pair[0]),
+                                  pair[1] == family(pair[1]), version(pair[1])), reverse=True)
+    return priced + [pair for pair in pairs if pair not in priced]
+
+
+def dearest(models):
+    return [model for _, model in by_price([(None, model) for model in models])]
+
+
+def representatives(models):
+    """One id per known family, dearest first: the bare alias, else the newest."""
     found = {}
-    for model in ordered(provider, models):
-        if family(provider, model):
-            found.setdefault(family(provider, model), model)
-    return list(found.values())
+    for model in sorted(models, key=lambda m: (m == family(m), version(m)), reverse=True):
+        if family(model):
+            found.setdefault(family(model), model)
+    return dearest(found.values())
+
+
+def near(models, chosen, count):
+    """The template's model, then the next cheaper ones, then dearer ones if short."""
+    known = representatives(models)
+    if chosen is None:
+        picks = known[::-1]
+    else:
+        others = [model for model in known if family(model) != family(chosen)]
+        limit = price(chosen) or 0
+        picks = [chosen, *(m for m in others if price(m) <= limit),
+                 *(m for m in others[::-1] if price(m) > limit)]
+    # Few families, or an unknown provider: fill the places with its other ids.
+    return (picks + dearest([model for model in models if model not in picks]))[:count]
+
+
+def above(models, current, several):
+    """Escalation choices: the current model and dearer ones, at least two per provider."""
+    known = representatives(models)
+    if current is None:
+        spare = dearest([model for model in models if model not in known])
+        return (known + spare)[:2 if several else 3]
+    others = [model for model in known if family(model) != family(current)]
+    if price(current) is None:
+        return [current, *(known or models)[:1 if several else 2]]
+    picks = [current, *(m for m in others if price(m) > price(current))]
+    if several and len(picks) < 2:
+        cheaper = [m for m in others if price(m) <= price(current)]
+        picks += (cheaper or [m for m in dearest(models) if m != current])[:1]
+    return picks
 
 
 def shorten(text, width):
@@ -380,6 +437,7 @@ class Wizard:
         self.dropped = False
 
     def run(self):
+        use_models(rc.load_models())
         current = "start"
         while True:
             step, *numbers = re.split("[:.]", current)
@@ -525,13 +583,13 @@ class Wizard:
         provider = f"{route['agent']}: " if len(self.data["providers"]) > 1 else ""
         return provider + self.model_name(route["agent"], route["model"]), effort_name(route["effort"])
 
-    def slot_routes(self, group, slot):
-        """Each role's route in this slot, or None."""
-        chains = [self.data["roles"][role] for role in rc.CUSTOM_GROUPS[group]]
-        return [chain[slot] if slot < len(chain) else None for chain in chains]
+    def chain(self, group):
+        """A group's roles share a template tier and every edit, so one chain stands for all."""
+        return self.data["roles"][rc.CUSTOM_GROUPS[group][0]]
 
     def slot_route(self, group, slot):
-        return next((route for route in self.slot_routes(group, slot) if route), None)
+        chain = self.chain(group)
+        return chain[slot] if slot < len(chain) else None
 
     def all_direct(self):
         return all(chain == [rc.DIRECT] for chain in self.data["roles"].values())
@@ -551,17 +609,13 @@ class Wizard:
         head = ("Role", "Model", "Effort", "Fallback")
         rows, plain = [], []
         for group, row in enumerate(ROW_NAMES):
-            roles = rc.CUSTOM_GROUPS[group]
-            chains = [self.data["roles"][role] for role in roles]
-            changed = any(self.data["roles"][r] != self.draft["roles"][r] for r in roles)
-            models, efforts = zip(*(self.describe(chain[0]) for chain in chains))
-            firsts = {self.short_name(chain[1]) if len(chain) > 1 else "" for chain in chains}
-            more = ", ..." if any(len(chain) > 2 for chain in chains) else ""
-            rows.append((row + (" *" if changed else ""),
-                         models[0] if len(set(models)) == 1 else "mixed",
-                         " / ".join(dict.fromkeys(efforts)),
-                         (firsts.pop() if len(firsts) == 1 else "mixed") + more))
-            plain.append(self.short_name(chains[0][0]))
+            chain = self.chain(group)
+            changed = chain != self.draft["roles"][rc.CUSTOM_GROUPS[group][0]]
+            fallback = self.short_name(chain[1]) if len(chain) > 1 else ""
+            more = ", ..." if len(chain) > 2 else ""
+            rows.append((row + (" *" if changed else ""), *self.describe(chain[0]),
+                         fallback + more))
+            plain.append(self.short_name(chain[0]))
 
         # Keep each role on one line: drop provider names, then shorten fallback and model.
         def measure():
@@ -570,8 +624,7 @@ class Wizard:
 
         widths, excess = measure()
         if excess > 0:
-            rows = [(row[0], row[1] if row[1] == "mixed" else name, *row[2:])
-                    for row, name in zip(rows, plain)]
+            rows = [(row[0], name, *row[2:]) for row, name in zip(rows, plain)]
             widths, excess = measure()
         for column in (3, 1):
             cut = max(min(excess, widths[column] - len(head[column])), 0)
@@ -619,29 +672,17 @@ class Wizard:
         """One role group's default and fallbacks. Esc drops this visit's edits."""
         self.data = self.edited()
         mark, before = self.visit
-        roles = rc.CUSTOM_GROUPS[group]
-        chains = [self.data["roles"][role] for role in roles]
-        filled = max(map(len, chains))
-        direct = all(chain == [rc.DIRECT] for chain in chains)
+        chain = self.chain(group)
+        direct = chain == [rc.DIRECT]
         rows = []
-        for slot in range(1 if direct else max(4, filled)):
-            routes = self.slot_routes(group, slot)
-            if not any(routes):
-                rows.append([("-", "-", "-")])
-                continue
+        for slot in range(1 if direct else max(4, len(chain))):
+            route = self.slot_route(group, slot)
             label = f"Fallback {slot}" if slot else "Default"
-            models, efforts = zip(*((self.short_name(route), self.describe(route)[1])
-                                    if route else ("none", "-") for route in routes))
-            if len(set(models)) == 1:
-                rows.append([(label, models[0], " / ".join(dict.fromkeys(efforts)))])
-            else:
-                rows.append([("" if number else label, f"{role}: {model}", effort)
-                             for number, (role, model, effort)
-                             in enumerate(zip(roles, models, efforts))])
+            rows.append((label, self.short_name(route), self.describe(route)[1])
+                        if route else ("-", "-", "-"))
 
         head = ("Priority", "Model", "Effort")
-        left, middle, right = (max(map(len, column)) for column in
-                               zip(head, *(cells for row in rows for cells in row)))
+        left, middle, right = (max(map(len, column)) for column in zip(head, *rows))
         middle = min(middle, max(self.screen.width() - 2 - left - right - 4, 8))
 
         def wrapped(label, model, effort):
@@ -649,7 +690,7 @@ class Wizard:
                 f"{'' if n else label:<{left}}  {part:<{middle}}  {'' if n else effort}".rstrip()
                 for n, part in enumerate(textwrap.wrap(model, middle) or [""]))
 
-        options = ["\n".join(wrapped(*cells) for cells in row) for row in rows]
+        options = [wrapped(*cells) for cells in rows]
         options[-1] += "\n"
         body = ["Default is Direct; fallbacks are not used."] if direct else []
         try:
@@ -662,55 +703,46 @@ class Wizard:
         if index == len(rows):
             return "table"
         self.slot = index
-        return f"model:{group}.{min(index, filled)}"
+        return f"model:{group}.{min(index, len(chain))}"
 
     def row_title(self, group, slot):
         return ROW_NAMES[group] + (f" fallback {slot}" if slot else "")
 
     def suggestions(self, group, slot):
-        """(provider, model) pairs, grouped in ticked order and highest first."""
+        """(provider, model) pairs for the first model page, dearest first."""
         several = len(self.providers) > 1
-        current = self.slot_route(group, slot) or self.slot_route(group, 0)
+        role = rc.CUSTOM_GROUPS[group][0]
+        chosen = {route["agent"]: route["model"] for route in self.draft["roles"][role]
+                  if route != rc.DIRECT}
+        held = self.slot_route(group, slot)
+        current = held or self.slot_route(group, 0)
         found = []
         for provider in self.providers:
             models = list(self.catalog.models(provider))
-            known = representatives(provider, models)
-            unknown = [model for model in models if not family(provider, model)]
-            if group < 2:
-                if not known:
-                    picks = models[:2 if several else 3]
-                elif several:
-                    picks = (known[-2:] + unknown)[:2]
-                else:
-                    picks = known[-3:]
-            elif current == rc.DIRECT:
-                picks = (known or models)[:2 if several else 3]
-            elif provider != current["agent"]:
-                picks = (known or models)[:2]
+            template = chosen.get(provider)
+            if role != "escalated-fixer":
+                picks = near(models, template, 2 if several else 3)
+            elif current != rc.DIRECT and current["agent"] != provider:
+                picks = above(models, None, several)[:2]
             else:
-                model, name = current["model"], family(provider, current["model"])
-                if name is None:
-                    picks = [model, *[m for m in known or models if m != model][:1 if several else 2]]
-                else:
-                    order = FAMILY_ORDER[provider]
-                    floor = order.index(name)
-                    picks = [model, *[m for m in known
-                                      if order.index(family(provider, m)) > floor]]
-                    if several and len(picks) == 1:
-                        picks += [m for m in known
-                                  if order.index(family(provider, m)) < floor][:1]
-            ranked = ordered(provider, models)
-            if several and len(picks) < 2:
-                picks += [model for model in ranked if model not in picks][:1]
-            found += [(provider, model) for model in ranked if model in picks]
-        return found
+                picks = above(models, None if current == rc.DIRECT else current["model"], several)
+            if role == "escalated-fixer" and template:
+                picks.append(template)
+            if held and held != rc.DIRECT and held["agent"] == provider:
+                picks.append(held["model"])
+            found += [(provider, model) for model in models if model in picks]
+        pairs = by_price(found)
+        writer = self.data["roles"]["writer"][0]
+        if role == "examiner" and writer != rc.DIRECT:
+            pairs.sort(key=lambda pair: pair[0] == writer["agent"])
+        return pairs
 
     def step_model(self, group, slot, everything=False):
         current = self.slot_route(group, slot)
         if everything:
             title = f"Others: {self.row_title(group, slot)} model"
-            choices = [(provider, model) for provider in self.providers
-                       for model in ordered(provider, list(self.catalog.models(provider)))]
+            choices = by_price([(provider, model) for provider in self.providers
+                                for model in self.catalog.models(provider)])
             extra = [] if slot else [("Direct (no worker)", rc.DIRECT)]
         else:
             title = f"Choose {self.row_title(group, slot)} model"
@@ -725,10 +757,9 @@ class Wizard:
                 else (current["agent"], current["model"]))
         values = [value for _, value in options]
         unlisted = "others" if current and "others" in values else values[0]
-        shown = zip(*(self.describe(route) for route in self.slot_routes(group, slot) if route))
         index = self.screen.choose(
             title, [text for text, _ in options],
-            ["Current: " + (", ".join(" / ".join(dict.fromkeys(part)) for part in shown) or "none")],
+            ["Current: " + (", ".join(self.describe(current)) if current else "none")],
             values.index(pair if pair in values else unlisted))
         chosen = values[index]
         if chosen == "others":
@@ -756,8 +787,8 @@ class Wizard:
             ["Model: " + self.model_name(provider, model)],
             efforts.index(start) if start else 0)
         route = {"agent": provider, "model": model, "effort": efforts[index]}
-        if slot and any(other == route for name in rc.CUSTOM_GROUPS[group]
-                        for number, other in enumerate(self.data["roles"][name]) if number != slot):
+        if slot and any(other == route for number, other in enumerate(self.chain(group))
+                        if number != slot):
             self.screen.notice = "That route is already in this chain. Nothing changed."
             return f"effort:{group}.{slot}"
         return self.apply_edit(group, slot, route)
@@ -768,7 +799,7 @@ class Wizard:
         if self.dropped:
             self.screen.notice = "That route was a fallback; it is now only the default."
         if slot and route:
-            slot = min(slot, max(len(self.data["roles"][r]) for r in rc.CUSTOM_GROUPS[group]) - 1)
+            slot = min(slot, len(self.chain(group)) - 1)
         self.slot = slot
         return f"slots:{group}"
 
@@ -1039,6 +1070,10 @@ def launch(cli, timeout, *, wait=wait_for_exit, clock=time.monotonic, sleep=time
 
 
 def handoff(directory, cli, project, store, timeout, wait, clock, sleep, now):
+    try:
+        rc.load_models()  # Say what is wrong here, before a terminal opens only to close.
+    except ValueError as error:
+        return failure("error", f"{error}. Nothing was written.")
     direct = "Run it yourself: " + DIRECT_COMMAND.format(cli=cli)
     request = {"id": uuid.uuid4().hex, "cli": cli, "project": str(project)}
     try:

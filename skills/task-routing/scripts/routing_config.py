@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -38,6 +39,9 @@ def atomic_write(path, contents):
 ROLES = ("reader", "writer", "examiner", "fixer", "escalated-fixer")
 AUDITOR = "memory-auditor"
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
+# Model tiers and list prices. Only routing-config ships it, so never read it on import.
+MODELS = Path(__file__).resolve().parents[1] / "models.json"
+TIERS = {"light", "standard", "advanced"}
 ERRORS = (ValueError, OSError, subprocess.SubprocessError)
 DIRECT = {"agent": "direct"}
 
@@ -181,37 +185,59 @@ class Catalog:
             return False
 
 
+def load_models():
+    """Read and check models.json. Errors name the file and the problem, never a path."""
+    def text(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    def require(condition, problem):
+        if not condition:
+            raise ValueError(f"models.json: {problem}")
+
+    try:
+        data = json.loads(MODELS.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        require(False, "not found. It ships with routing-config; draft presets from that skill")
+    except OSError:
+        require(False, "cannot be read")
+    except ValueError:
+        require(False, "not valid JSON")
+    require(isinstance(data, dict) and set(data) == {"prices_checked", "tiers", "prices"},
+            "expected prices_checked, tiers and prices")
+    require(text(data["prices_checked"]), "prices_checked must be a date")
+    tiers, prices = data["tiers"], data["prices"]
+    require(isinstance(tiers, dict) and tiers, "tiers must list providers")
+    for provider, chosen in tiers.items():
+        require(isinstance(chosen, dict) and set(chosen) == TIERS and all(map(text, chosen.values())),
+                f"{provider} needs light, standard and advanced tiers")
+    require(isinstance(prices, dict) and prices, "prices must list models")
+    for model, price in prices.items():
+        require(type(price) in (int, float) and math.isfinite(price) and price > 0,
+                f"price of {model} must be a finite number above zero")
+    return data
+
+
 # Preferences for new drafts only. Catalog order and provider defaults do not imply price.
-CODEX_MODELS = {"light": "gpt-6-luna", "visual": "gpt-6.1-terra",
-                "standard": "gpt-6.2-sol", "advanced": "gpt-6.3-astra"}
-FAMILIES = {
-    "claude": {"light": "haiku", "visual": "haiku", "standard": "sonnet", "advanced": "opus"},
-    "antigravity": {"light": "flash", "visual": "flash", "standard": "pro", "advanced": "pro"},
-}
-
-
-def tier_model(provider, tier, models):
-    if provider == "codex":
-        return CODEX_MODELS[tier]
-    family = FAMILIES.get(provider, {}).get(tier)
-    if not family:
-        return None
-    matches = [key for key in models if family in re.split(r"[^a-z0-9]+", key.lower())]
-    if family in matches:
-        return family
+def tier_model(provider, tier, models, tiers):
+    """The tier's exact id if listed, else the only id containing that word, else None."""
+    wanted = tiers.get(provider, {}).get(tier)
+    if not wanted or wanted in models:
+        return wanted or None
+    matches = [key for key in models if wanted in re.split(r"[^a-z0-9]+", key.lower())]
     return matches[0] if len(matches) == 1 else None
 
 
-CUSTOM_GROUPS = (("reader",), ("writer", "examiner", "fixer"), ("escalated-fixer",))
+CUSTOM_GROUPS = (("reader",), ("writer", "fixer"), ("examiner",), ("escalated-fixer",))
 
 
 def custom_draft(providers, catalog, choices):
     if not isinstance(choices, list) or len(choices) != len(CUSTOM_GROUPS):
-        raise ValueError("Choose exactly three routes in reading, writing, escalation order")
+        raise ValueError(f"Choose exactly {len(CUSTOM_GROUPS)} routes, in this order: reader, "
+                         "writer and fixer, examiner, escalated fixer")
     data = read(TEMPLATES / "balanced.json")
     data["providers"] = providers
-    data["roles"] = {role: [route] for group, route in zip(CUSTOM_GROUPS, choices)
-                     for role in group}
+    routes = {role: [route] for group, route in zip(CUSTOM_GROUPS, choices) for role in group}
+    data["roles"] = {role: routes[role] for role in ROLES}
     data["roles"][AUDITOR] = [DIRECT]
     validate_preset(data)
     for group, route in zip(CUSTOM_GROUPS, choices):
@@ -225,13 +251,14 @@ def draft(template, providers, catalog):
     if not data:
         raise ValueError("Unknown template")
     preferences = data.pop("roles")
+    tiers = load_models()["tiers"]
     data["providers"] = providers
     data["roles"] = {}
     for role, preferred in preferences.items():
         choices = []
         for provider in providers:
             models = catalog.models(name(provider))
-            model = tier_model(provider, preferred["tier"], models)
+            model = tier_model(provider, preferred["tier"], models, tiers)
             effort = preferred["effort"]
             if model is None or effort not in models.get(model, {}).get("efforts", []):
                 print(f"{role}: no unique verified {provider} {preferred['tier']} model at {effort}. "
@@ -239,6 +266,10 @@ def draft(template, providers, catalog):
                 continue
             choices.append({"agent": provider, "model": model, "effort": effort})
         data["roles"][role] = choices or [DIRECT]
+    writer = data["roles"]["writer"][0]
+    if writer != DIRECT:
+        # A second opinion: try other providers before the one that wrote the work.
+        data["roles"]["examiner"].sort(key=lambda route: route.get("agent") == writer["agent"])
     data["roles"][AUDITOR] = [DIRECT]
     validate_preset(data)
     return data

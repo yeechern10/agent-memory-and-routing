@@ -1,5 +1,6 @@
 """Offline checks for source or installed skills. Pass a skills directory optionally."""
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -17,6 +18,25 @@ def run(*args):
     subprocess.run(args, check=True, cwd=root)
 
 
+def load_module(skill):
+    """Import a skill's routing_config without running it."""
+    path = skills / skill / "scripts/routing_config.py"
+    spec = importlib.util.spec_from_file_location(skill.replace("-", "_"), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def fixed_models():
+    """routing-config's module on fixed data, so editing the shipped file breaks nothing."""
+    module = load_module("routing-config")
+    module.MODELS = root / "models.json"
+    tiers = {"light": "gpt-6-luna", "standard": "gpt-6.2-sol", "advanced": "gpt-6.3-astra"}
+    module.write(module.MODELS, {"prices_checked": "2000-01-01", "tiers": {"codex": tiers},
+                                 "prices": {"gpt-6-luna": 1}})
+    return module
+
+
 def check_activation(script, cli):
     env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
 
@@ -28,7 +48,7 @@ def check_activation(script, cli):
         return json.loads(result.stdout) if success else None
 
     assert not config("list")["enabled"]
-    config("save", "demo", payload=config("draft", "balanced", "--providers"))
+    config("save", "demo", payload=fixed_models().draft("balanced", [], None))
     config("load", "missing", success=False)
     assert not config("list")["enabled"]
     assert config("load", "demo")["enabled"]
@@ -50,7 +70,7 @@ def check_work_routing():
         route = runpy.run_path(str(scripts / "route.py"))
     store = route["Store"]("codex", home, root)
     config = runpy.run_path(str(scripts / "routing_config.py"))
-    data = config["draft"]("balanced", [], None)
+    data = fixed_models().draft("balanced", [], None)
     data["providers"] = ["codex"]
     for role in ("reader", "writer", "examiner"):
         data["roles"][role] = [{"agent": "codex", "model": role, "effort": "medium"}]
@@ -108,11 +128,11 @@ def check_duplicates():
         assert path.read_bytes() == twin.read_bytes(), f"{path.name} differs between the skills"
 
 
-def check_templates(script):
-    module = runpy.run_path(str(script))
-    draft = module["draft"]
+def check_templates():
+    module = fixed_models()
+    draft = module.draft
     ids = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]
-    catalog = module["Catalog"](root, None, [])
+    catalog = module.Catalog(root, None, [])
     catalog.installed = set()
     models = catalog.known["codex"] = {
         key: {"efforts": ["low", "medium", "high"], "default": key == ids[3]} for key in ids
@@ -125,22 +145,22 @@ def check_templates(script):
         data = draft(key, ["codex"], catalog)
         assert data["max_parallel_workers"] == cap
         assert data["roles"]["memory-auditor"] == [{"agent": "direct"}]
-        for role, index, effort in zip(module["ROLES"], expected, efforts, strict=True):
+        for role, index, effort in zip(module.ROLES, expected, efforts, strict=True):
             assert data["roles"][role] == [{"agent": "codex", "model": ids[index],
                                           "effort": {"l": "low", "m": "medium", "h": "high"}[effort]}]
-    custom = module["custom_draft"]
+    custom = module.custom_draft
     choices = [{"agent": "codex", "model": ids[i], "effort": effort}
-               for i, effort in [(0, "medium"), (2, "medium"), (3, "high")]]
+               for i, effort in [(0, "medium"), (2, "medium"), (2, "high"), (3, "high")]]
     result = custom(["codex"], catalog, choices)
-    assert [result["roles"][role][0] for role in module["ROLES"]] == [
-        choices[i] for i in (0, 1, 1, 1, 2)]
+    assert [result["roles"][role][0] for role in module.ROLES] == [
+        choices[i] for i in (0, 1, 2, 1, 3)]
     assert result["roles"]["memory-auditor"] == [{"agent": "direct"}]
     assert result["verification"]["mode"] == "risk-based"
     assert result["max_parallel_workers"] == 3
-    local = custom([], catalog, [{"agent": "direct"}] * 3)
+    local = custom([], catalog, [{"agent": "direct"}] * 4)
     assert all(chain == [{"agent": "direct"}] for chain in local["roles"].values())
-    for invalid in [choices[:2], choices * 2, *(
-        [choices[0], dict(choices[1], **override), choices[2]]
+    for invalid in [choices[:3], choices * 2, *(
+        [choices[0], dict(choices[1], **override), *choices[2:]]
         for override in ({"agent": "other"}, {"effort": "invalid"}, {"model": "missing"})
     )]:
         try:
@@ -155,11 +175,12 @@ def check_templates(script):
     for role in ("reader", "writer"):
         assert roles[role] == [{"agent": "direct"}] and role in warnings.getvalue()
     assert roles["escalated-fixer"][0]["model"] == ids[2]
-    choose = module["tier_model"]
-    assert choose("claude", "standard", ["claude-sonnet-1"]) == "claude-sonnet-1"
-    assert choose("claude", "standard", ["sonnet-1", "sonnet-2"]) is None
-    assert choose("antigravity", "light", ["gemini-flash"]) == "gemini-flash"
-    assert choose("other", "advanced", ["unknown"]) is None
+    tiers = {"claude": {"standard": "sonnet"}, "antigravity": {"light": "hydrogen"}}
+    choose = module.tier_model
+    assert choose("claude", "standard", ["claude-sonnet-1"], tiers) == "claude-sonnet-1"
+    assert choose("claude", "standard", ["sonnet-1", "sonnet-2"], tiers) is None
+    assert choose("antigravity", "light", ["gemini-4-hydrogen"], tiers) == "gemini-4-hydrogen"
+    assert choose("other", "advanced", ["unknown"], tiers) is None
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -190,11 +211,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (memory / "done.md").read_text().count("[001.1]") == 1
     run("git", "add", ".agent")
     run(sys.executable, "-B", skills / "memory-audit/scripts/memory_audit.py", "--only", "plans")
+    check_templates()
+    try:
+        load_module("task-routing").draft("balanced", [], None)
+    except ValueError as error:
+        assert "routing-config" in str(error)
+    else:
+        raise AssertionError("task-routing drafted without model data")
     for name in ("routing-config", "task-routing"):
         scripts = skills / name / "scripts"
-        check_templates(scripts / "routing_config.py")
         check_activation(scripts / "routing_config.py", name)
-        for entry, args in (("routing_config.py", ["draft", "balanced", "--providers"]), ("route.py", ["reader"])):
+        entries = [("route.py", ["reader"])]
+        if name == "routing-config":
+            entries.append(("routing_config.py", ["draft", "balanced", "--providers"]))
+        for entry, args in entries:
             run(sys.executable, "-B", "-c",
                 "import sys,runpy,pathlib; pathlib.Path.home = pathlib.Path.cwd; "
                 "sys.argv.pop(0); sys.path.insert(0,str(pathlib.Path(sys.argv[0]).parent)); "
