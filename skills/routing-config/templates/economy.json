@@ -10,10 +10,6 @@
       "tier": "light",
       "effort": "low"
     },
-    "general": {
-      "tier": "light",
-      "effort": "medium"
-    },
     "writer": {
       "tier": "standard",
       "effort": "low"

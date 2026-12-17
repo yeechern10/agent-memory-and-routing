@@ -35,7 +35,7 @@ def atomic_write(path, contents):
             temporary.unlink(missing_ok=True)
 
 
-ROLES = ("reader", "general", "writer", "examiner", "fixer", "escalated-fixer")
+ROLES = ("reader", "writer", "examiner", "fixer", "escalated-fixer")
 AUDITOR = "memory-auditor"
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 ERRORS = (ValueError, OSError, subprocess.SubprocessError)
@@ -64,6 +64,13 @@ def write(path, data):
 def coordinator(role):
     if role != "coordinator" or os.getenv("ORCA_DISPATCH_ID") or os.getenv("ORCA_TASK_ID"):
         raise ValueError("Only a confirmed top-level coordinator can configure or dispatch")
+
+
+def current_roles(data):
+    """Drop the retired general role, which older presets still carry."""
+    if isinstance(data.get("roles"), dict):
+        data["roles"].pop("general", None)
+    return data
 
 
 def validate_preset(data):
@@ -195,7 +202,7 @@ def tier_model(provider, tier, models):
     return matches[0] if len(matches) == 1 else None
 
 
-CUSTOM_GROUPS = (("reader", "general"), ("writer", "examiner", "fixer"), ("escalated-fixer",))
+CUSTOM_GROUPS = (("reader",), ("writer", "examiner", "fixer"), ("escalated-fixer",))
 
 
 def custom_draft(providers, catalog, choices):
@@ -266,7 +273,7 @@ class Store:
         path = self.path(key)
         if not path.is_file():
             raise ValueError("Missing preset. Select or repair it with /routing-config")
-        data = read(path)
+        data = current_roles(read(path))
         validate_preset(data)
         return data
 
@@ -327,7 +334,7 @@ def configure(args):
         data = json.load(sys.stdin)
         if not isinstance(data, dict):
             raise ValueError("Expected preset JSON")
-        validate_preset(data)
+        validate_preset(current_roles(data))
     elif action == "copy":
         source = Store(args.source_cli, Path.home(), Path.cwd())
         data = source.preset(args.source_name or key)

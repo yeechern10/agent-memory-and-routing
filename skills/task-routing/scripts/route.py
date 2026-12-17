@@ -101,11 +101,18 @@ def nonnegative(value):
     return number
 
 
+def role_name(value):
+    if value == "general":
+        raise argparse.ArgumentTypeError(
+            "general was removed; use reader for research or writer for implementation")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     common_options(parser)
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("role", nargs="?", choices=(*ROLES, AUDITOR))
+    target.add_argument("role", nargs="?", type=role_name, choices=(*ROLES, AUDITOR))
     target.add_argument("--work", choices=tuple(WORK_ROLES),
                         help="Resolve a work item and include its review policy when --change is supplied")
     parser.add_argument("--deep-audit", action="store_true",

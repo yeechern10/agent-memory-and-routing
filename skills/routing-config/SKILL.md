@@ -14,7 +14,19 @@ Run `uv run --offline --no-project python -B "<skill-dir>/scripts/routing_config
 
 ## Wizard
 
-Use the host's interactive question tool for choices whenever available. On text-only hosts accept one short reply. Reuse choices already given.
+Use the terminal wizard by default. It offers saved presets, providers and templates with arrow keys, then a table with one line per role group; opening a line shows its default and fallback models. Custom starts from Balanced. Nothing is written until Apply.
+
+With Orca run `uv run --offline --no-project python -B "<skill-dir>/scripts/wizard.py" --launch --cli codex --as-role coordinator` from the project root. It opens a terminal for the user and prints one JSON line. It waits up to `--timeout` seconds (default 480, 30 to 3600), so set the host's command timeout higher.
+
+Without Orca give the user `uv run --offline --no-project python -B "<skill-dir>/scripts/wizard.py" --cli codex` to run in their own terminal from the project root, then run `list` once they finish.
+
+- `applied` or `saved`: continue. Use the returned `enabled` value immediately.
+- `cancelled`: leave settings alone.
+- `error`, `timeout`, `interrupted`, `invalid` or `mismatch`: run `list` and reconcile the settings before retrying. Do not open a second wizard first.
+
+## Chat fallback
+
+Use this flow if the user cannot run the terminal wizard or prefers chat. Use the host's interactive question tool for choices whenever available. On text-only hosts accept one short reply. Reuse choices already given.
 
 1. Run `list`. Offer existing presets, new or skip. With no presets go straight to provider selection unless the user already chose. Skip preserves settings.
 2. Let the user select providers in priority order or choose direct execution. Use checkboxes if supported. Query and display only selected providers. Ask before changing selection.
@@ -30,7 +42,7 @@ Run `models --providers ID ...` for the selected providers. Ask exactly three qu
 
 | Group | Suggested Codex choice if available |
 | --- | --- |
-| Reader, general | GPT-6 Luna medium |
+| Reader | GPT-6 Luna medium |
 | Writer, examiner, fixer | GPT-6.2 Sol medium |
 | Escalated fixer | GPT-6.3 Astra high |
 

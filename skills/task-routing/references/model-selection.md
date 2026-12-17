@@ -6,7 +6,7 @@ For substantial implementation, run `uv run --offline --no-project python -B "<s
 
 The optional `memory-auditor` role requires `--deep-audit` after an explicit deep review request and local audit checks. Respect the audit skill's read-only scope. Ordinary work and standard audits skip this route entirely.
 
-From the project root run `uv run --offline --no-project python -B "<skill-dir>/scripts/route.py" writer --cli codex --as-role coordinator`. Substitute the current orchestrator ID and reader, general, writer, examiner, fixer or escalated-fixer. The role assertion requires confirmed top-level ownership. Same-provider work is permitted. Pass actual `--running N --capacity N` for concurrent work.
+From the project root run `uv run --offline --no-project python -B "<skill-dir>/scripts/route.py" writer --cli codex --as-role coordinator`. Substitute the current orchestrator ID and reader, writer, examiner, fixer or escalated-fixer. The role assertion requires confirmed top-level ownership. Same-provider work is permitted. Pass actual `--running N --capacity N` for concurrent work.
 
 Use `--manual` for a one-task request and `--require-worker` when the user explicitly requires delegation. For a specific choice supply `--task AGENT MODEL EFFORT`. For temporary session instructions pass `--session-route AGENT MODEL EFFORT` on affected roles. Resolve task, session, project and CLI default in that order. If selection is missing or incompatible, offer /routing-config. Ask before substituting any explicit model, effort or provider. Use standard service only.
 

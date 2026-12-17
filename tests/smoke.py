@@ -100,6 +100,14 @@ def check_work_routing():
     assert "Independent review required" in errors.getvalue()
 
 
+def check_duplicates():
+    """task-routing ships copies of routing-config files; they must not drift."""
+    source = skills / "task-routing"
+    for path in [*source.glob("scripts/*.py"), *source.glob("templates/*.json")]:
+        twin = skills / "routing-config" / path.relative_to(source)
+        assert path.read_bytes() == twin.read_bytes(), f"{path.name} differs between the skills"
+
+
 def check_templates(script):
     module = runpy.run_path(str(script))
     draft = module["draft"]
@@ -110,9 +118,9 @@ def check_templates(script):
         key: {"efforts": ["low", "medium", "high"], "default": key == ids[3]} for key in ids
     }
     for key, cap, expected, efforts in [
-        ("economy", 2, [0, 0, 2, 2, 2, 2], "lmlllm"),
-        ("balanced", 3, [0, 1, 2, 2, 2, 3], "mmmmmm"),
-        ("quality", 4, [2, 2, 3, 3, 3, 3], "mmmhmh"),
+        ("economy", 2, [0, 2, 2, 2, 2], "llllm"),
+        ("balanced", 3, [0, 2, 2, 2, 3], "mmmmm"),
+        ("quality", 4, [2, 3, 3, 3, 3], "mmhmh"),
     ]:
         data = draft(key, ["codex"], catalog)
         assert data["max_parallel_workers"] == cap
@@ -125,7 +133,7 @@ def check_templates(script):
                for i, effort in [(0, "medium"), (2, "medium"), (3, "high")]]
     result = custom(["codex"], catalog, choices)
     assert [result["roles"][role][0] for role in module["ROLES"]] == [
-        choices[i] for i in (0, 0, 1, 1, 1, 2)]
+        choices[i] for i in (0, 1, 1, 1, 2)]
     assert result["roles"]["memory-auditor"] == [{"agent": "direct"}]
     assert result["verification"]["mode"] == "risk-based"
     assert result["max_parallel_workers"] == 3
@@ -157,7 +165,9 @@ def check_templates(script):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     run("git", "init", "-q")
+    check_duplicates()
     check_work_routing()
+    run(sys.executable, "-B", Path(__file__).resolve().with_name("test_wizard.py"), skills)
     memory = root / ".agent"
     plans = memory / "plans" / "active"
     plans.mkdir(parents=True)
