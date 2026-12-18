@@ -13,6 +13,14 @@ import sys
 import shutil
 import tempfile
 
+if __package__:
+    from . import backends
+else:
+    HERE = str(Path(__file__).resolve().parent)
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import backends
+
 def git(root, *arguments):
     return subprocess.run(
         ["git", "-C", str(root), *arguments], capture_output=True, check=True,
@@ -66,7 +74,7 @@ def write(path, data):
 
 
 def coordinator(role):
-    if role != "coordinator" or os.getenv("ORCA_DISPATCH_ID") or os.getenv("ORCA_TASK_ID"):
+    if role != "coordinator" or backends.is_worker():
         raise ValueError("Only a confirmed top-level coordinator can configure or dispatch")
 
 
@@ -108,37 +116,51 @@ def validate_preset(data):
         raise ValueError("Invalid concurrency or repair limits")
 
 
-def orca(*arguments):
-    result = subprocess.run([os.getenv("ORCA_CLI_COMMAND") or "orca", *arguments, "--json"],
-                            capture_output=True, encoding="utf-8", check=True, timeout=30)
-    payload = json.loads(result.stdout)
-    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
-        raise ValueError("Unverified Orca response")
-    return payload["result"]
+def workers_setting(settings):
+    """The saved worker mode: "orca", "direct" or None for automatic."""
+    value = settings.get("workers")
+    if value is not None and value not in backends.MODES:
+        raise ValueError("Invalid workers setting. Choose orca, direct or auto with the workers action")
+    return value
+
+
+def direct_catalog():
+    catalog = load_models().get("catalog")
+    if not catalog:
+        raise ValueError("models.json: no catalog for direct mode")
+    return catalog
+
+
+def backend_for(base):
+    return backends.select(workers_setting(read(base / "_settings.json")), direct_catalog)
 
 
 class Catalog:
     """Keep just IDs and effort values for this session on this host."""
 
-    def __init__(self, base, session, config, refresh=False):
+    def __init__(self, base, session, config, refresh=False, backend=None):
         self.base = base
         self.session = session
         self.config = config
         self.refresh = refresh
         self.known = {}
         self.installed = None
+        self._backend = backend
+
+    @property
+    def backend(self):
+        if self._backend is None:
+            self._backend = backend_for(self.base)
+        return self._backend
 
     def models(self, provider):
         if provider in self.known:
             return self.known[provider]
         cache = None
         if self.session:
-            if not hasattr(self, "version"):
-                self.version = subprocess.run(
-                    [os.getenv("ORCA_CLI_COMMAND") or "orca", "--version"],
-                    capture_output=True, text=True, check=True, timeout=10).stdout.strip()
             identity = [self.session, socket.gethostname(), os.getenv("ORCA_ENVIRONMENT"),
-                        os.getenv("ORCA_WORKTREE_ID"), str(Path.cwd()), self.version, self.config]
+                        os.getenv("ORCA_WORKTREE_ID"), str(Path.cwd()), self.backend.identity(),
+                        self.config]
             key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
             cache = self.base / ".sessions" / key / (name(provider) + ".json")
             if self.refresh:
@@ -148,25 +170,12 @@ class Catalog:
                     self.known[provider] = read(cache)
                     return self.known[provider]
                 except ValueError:
-                    pass  # Rebuild a damaged session cache from Orca.
+                    pass  # Rebuild a damaged session cache from the backend.
         if self.installed is None:
-            agents = orca("agent", "installed").get("agents") or []
-            self.installed = {a.get("id") for a in agents if isinstance(a, dict)}
+            self.installed = set(self.backend.installed())
         if provider not in self.installed:
             raise ValueError("Provider unavailable")
-        entries = orca("agent", "models", "--agent", provider, "--worktree", "current").get("models")
-        models = {}
-        if isinstance(entries, list):
-            for entry in entries:
-                if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
-                    continue
-                if not isinstance(entry.get("efforts"), list):
-                    continue
-                efforts = [e["value"] for e in entry["efforts"]
-                           if isinstance(e, dict) and isinstance(e.get("value"), str)]
-                if efforts:
-                    models[entry["id"]] = {"efforts": efforts, "default": entry.get("isDefault") is True,
-                                           "effort": entry.get("defaultEffort")}
+        models = self.backend.models(provider)
         if not models:
             raise ValueError("No verified model and effort combinations")
         if cache:
@@ -185,6 +194,14 @@ class Catalog:
             return False
 
 
+def models_path():
+    """This skill's own models.json, else the one in the routing-config skill beside it."""
+    for path in (MODELS, MODELS.parent.parent / "routing-config" / "models.json"):
+        if path.is_file():
+            return path
+    raise FileNotFoundError("models.json")
+
+
 def load_models():
     """Read and check models.json. Errors name the file and the problem, never a path."""
     def text(value):
@@ -195,15 +212,16 @@ def load_models():
             raise ValueError(f"models.json: {problem}")
 
     try:
-        data = json.loads(MODELS.read_text(encoding="utf-8-sig"))
+        data = json.loads(models_path().read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        require(False, "not found. It ships with routing-config; draft presets from that skill")
+        require(False, "not found. routing-config must be installed next to this skill; it ships models.json")
     except OSError:
         require(False, "cannot be read")
     except ValueError:
         require(False, "not valid JSON")
-    require(isinstance(data, dict) and set(data) == {"prices_checked", "tiers", "prices"},
-            "expected prices_checked, tiers and prices")
+    require(isinstance(data, dict) and {"prices_checked", "tiers", "prices"} <= set(data)
+            <= {"prices_checked", "tiers", "prices", "catalog"},
+            "expected prices_checked, tiers and prices, and optionally catalog")
     require(text(data["prices_checked"]), "prices_checked must be a date")
     tiers, prices = data["tiers"], data["prices"]
     require(isinstance(tiers, dict) and tiers, "tiers must list providers")
@@ -214,7 +232,37 @@ def load_models():
     for model, price in prices.items():
         require(type(price) in (int, float) and math.isfinite(price) and price > 0,
                 f"price of {model} must be a finite number above zero")
+    if "catalog" in data:
+        check_catalog(data["catalog"], require, text)
     return data
+
+
+def check_catalog(catalog, require, text):
+    """The models direct mode falls back on: groups of models that share their efforts."""
+    require(isinstance(catalog, dict) and catalog, "catalog must list providers")
+    for provider, entry in catalog.items():
+        require(isinstance(provider, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", provider),
+                "catalog provider IDs must be lowercase identifiers")
+        require(isinstance(entry, dict) and {"groups"} <= set(entry)
+                <= {"groups", "default", "default_efforts"}, f"{provider} catalog needs groups")
+        groups, seen = entry["groups"], {}
+        require(isinstance(groups, list) and groups, f"{provider} needs at least one group")
+        for group in groups:
+            require(isinstance(group, dict) and set(group) == {"efforts", "models"},
+                    f"{provider} groups need efforts and models")
+            for field in ("efforts", "models"):
+                values = group[field]
+                require(isinstance(values, list) and values and all(map(text, values))
+                        and len(set(values)) == len(values),
+                        f"{provider} group {field} must be unique, non-empty text")
+            for model in group["models"]:
+                require(model not in seen, f"{provider} lists {model} twice")
+                seen[model] = group["efforts"]
+        require(entry.get("default", next(iter(seen))) in seen, f"{provider} default is not listed")
+        defaults = entry.get("default_efforts", {})
+        require(isinstance(defaults, dict), f"{provider} default_efforts must be an object")
+        for model, effort in defaults.items():
+            require(effort in seen.get(model, ()), f"{provider} default effort of {model} is not offered")
 
 
 # Preferences for new drafts only. Catalog order and provider defaults do not imply price.
@@ -282,6 +330,7 @@ class Store:
         self.base = home / ".agents/routing" / self.cli
         self.root = root
         self.settings = self.base / "_settings.json"
+        self.chosen = None
 
     def path(self, preset):
         return self.base / (name(preset) + ".json")
@@ -298,7 +347,21 @@ class Store:
         project = self.project()
         selected = read(project).get("preset") if project else None
         return {"enabled": settings.get("enabled") is True, "project": selected,
-                "default": settings.get("default"), "last": settings.get("last")}
+                "default": settings.get("default"), "last": settings.get("last"),
+                "workers": workers_setting(settings) or "auto"}
+
+    def backend(self):
+        """Where workers start. Raises backends.Unavailable if Orca is chosen but missing."""
+        if self.chosen is None:
+            self.chosen = backend_for(self.base)
+        return self.chosen
+
+    def effective(self):
+        """orca or direct, or blocked when Orca is chosen but unavailable."""
+        try:
+            return self.backend().mode
+        except backends.Unavailable:
+            return "blocked"
 
     def preset(self, key):
         path = self.path(key)
@@ -332,7 +395,19 @@ def configure(args):
         write(store.settings, settings)
         return {"enabled": settings["enabled"]}
     if action == "list":
-        return dict(store.status(), presets=sorted(p.stem for p in store.base.glob("[!_]*.json")))
+        return dict(store.status(), effective=store.effective(),
+                    presets=sorted(p.stem for p in store.base.glob("[!_]*.json")))
+    if action == "workers":
+        if args.preset not in (*backends.MODES, "auto"):
+            raise ValueError("Choose orca, direct or auto")
+        if not args.confirm:
+            raise ValueError("Confirm the change with --confirm")
+        if args.preset == "auto":
+            settings.pop("workers", None)
+        else:
+            settings["workers"] = args.preset
+        write(store.settings, settings)
+        return {"workers": args.preset, "effective": store.effective()}
     if action in ("draft", "models"):
         providers = [name(item) for item in args.providers]
         catalog = Catalog(store.base, args.session, providers, args.refresh)
@@ -365,6 +440,8 @@ def configure(args):
         data = json.load(sys.stdin)
         if not isinstance(data, dict):
             raise ValueError("Expected preset JSON")
+        for field in ("workers", "effective"):
+            data.pop(field, None)  # Reported by show, never part of a preset.
         validate_preset(current_roles(data))
     elif action == "copy":
         source = Store(args.source_cli, Path.home(), Path.cwd())
@@ -374,8 +451,9 @@ def configure(args):
     else:
         data = store.preset(key)
     if action == "show":
-        return data
-    catalog = Catalog(store.base, args.session, data, args.refresh)
+        return dict(data, workers=store.status()["workers"], effective=store.effective())
+    needed = any(route != DIRECT for chain in data["roles"].values() for route in chain)
+    catalog = Catalog(store.base, args.session, data, args.refresh, store.backend() if needed else None)
     invalid = [role for role, chain in data["roles"].items() if not all(map(catalog.supports, chain))]
     if invalid:
         raise ValueError("Repair unavailable roles: " + ", ".join(invalid))
@@ -399,7 +477,7 @@ def common_options(parser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     common_options(parser)
-    parser.add_argument("action", choices="list on off draft models show save load copy delete".split())
+    parser.add_argument("action", choices="list on off workers draft models show save load copy delete".split())
     parser.add_argument("preset", nargs="?")
     parser.add_argument("--providers", nargs="*", default=[])
     parser.add_argument("--default", action="store_true", help="Set CLI default instead of project selection")

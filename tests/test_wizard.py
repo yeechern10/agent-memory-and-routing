@@ -1,6 +1,7 @@
 """Offline checks for the routing wizard. Pass a skills directory optionally.
 
-Everything runs in temporary homes and repositories with a fake Orca.
+Everything runs in temporary homes and repositories with a fake Orca. A guard stops any real
+orca, claude, codex or agy from starting.
 """
 import contextlib
 import importlib.util
@@ -23,6 +24,7 @@ SCRIPTS = SKILLS / "routing-config/scripts"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(SCRIPTS))
 
+import backends  # noqa: E402
 import route as resolver  # noqa: E402
 import routing_config as rc  # noqa: E402
 import wizard  # noqa: E402
@@ -33,15 +35,22 @@ class RealOrcaCall(BaseException):
 
 
 REAL_ORCA = []
-REAL_ORCA_FUNCTION = rc.orca
+REAL_ORCA_FUNCTION = backends.orca
 _popen = subprocess.Popen.__init__
+PROVIDER_CLIS = {"claude", "codex", "agy"}
+
+
+def real_cli(program):
+    """Orca under any name, or one of the provider CLIs."""
+    name = Path(str(program)).name.lower()
+    return "orca" in name or Path(name).stem in PROVIDER_CLIS
 
 
 def _guarded_popen(self, args, *rest, **options):
     program = str(args if isinstance(args, (str, os.PathLike)) else args[0])
-    if "orca" in Path(program).name.lower():
+    if real_cli(program):
         REAL_ORCA.append(program)
-        raise RealOrcaCall("A test tried to start Orca")
+        raise RealOrcaCall("A test tried to start Orca or a provider CLI")
     _popen(self, args, *rest, **options)
 
 
@@ -51,7 +60,7 @@ subprocess.Popen.__init__ = _guarded_popen
 
 def tearDownModule():
     if REAL_ORCA:
-        raise AssertionError(f"Tests tried to start Orca {len(REAL_ORCA)} times")
+        raise AssertionError(f"Tests tried to start Orca or a provider CLI {len(REAL_ORCA)} times")
 
 EFFORTS = ["low", "medium", "high"]
 CODEX = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]
@@ -88,8 +97,10 @@ class OutOfKeys(BaseException):
 class FakeUI:
     """Scripted keys. ("pick", text) moves to the matching line and presses enter."""
 
-    def __init__(self, *script, size=(100, 200)):
+    def __init__(self, *script, size=(100, 200), mode_page=False):
         self.script = list(script)
+        # Scripts written before the worker mode page existed accept its preselection.
+        self.mode_page = mode_page
         self.dimensions = size
         self.frames = []
         self.seek = 0
@@ -112,6 +123,8 @@ class FakeUI:
     def read_key(self):
         if self.pending:
             return self.pending.pop(0)
+        if not self.mode_page and self.frames and self.frames[-1][0] == wizard.MODE_TITLE:
+            return "enter"
         while self.script:
             item = self.script[0]
             if callable(item):
@@ -158,6 +171,11 @@ class FakeOrca:
         self.create_result = None
         self.on_create = None
         self.on_close = None
+
+    def version(self):
+        if self.missing:
+            raise FileNotFoundError("orca")
+        return "fake-orca 1.0"
 
     def __call__(self, *args):
         self.calls.append(args)
@@ -209,7 +227,8 @@ class Base(unittest.TestCase):
                            GIT_CEILING_DIRECTORIES=str(self.tmp))
         self.patch(patch.dict(os.environ, environment, clear=True))
         self.orca = FakeOrca()
-        self.patch(patch.object(rc, "orca", self.orca))
+        self.patch(patch.object(backends, "orca", self.orca))
+        self.patch(patch.object(backends, "orca_version", self.orca.version))
         rc.write(self.tmp / "models.json", MODEL_DATA)
         # create=True lets these tests run, and fail, before the file support exists.
         self.patch(patch.object(rc, "MODELS", self.tmp / "models.json", create=True))
@@ -277,7 +296,7 @@ class InteractiveTests(Base):
         self.assertEqual((code, result["outcome"], result["preset"], result["scope"]),
                          (0, "saved", "balanced", None))
         self.assertEqual(self.store.preset("balanced")["providers"], ["codex"])
-        self.assertFalse(self.store.settings.exists())
+        self.assertFalse(self.store.settings.exists())  # Keeping the automatic mode writes nothing
         self.assertIsNone(self.store.status()["project"])
 
     def test_load_saved_preset(self):
@@ -457,6 +476,8 @@ class InteractiveTests(Base):
                 self.assertEqual(self.snapshot(), expected[0])
 
     def test_direct_only_without_orca(self):
+        # Orca is the saved choice and it is gone: the wizard offers direct-only routing.
+        rc.write(self.store.settings, {"workers": "orca"})
         self.orca.missing = True
         _, result, ui = self.interact(
             pick("Create new"), "enter", pick("Balanced"), pick("Confirm"), "enter",
@@ -617,7 +638,7 @@ class FixRoundTests(Base):
 class RetiredRoleTests(Base):
     """Presets saved before the general role was removed keep working."""
 
-    ROUTE = {"agent": "codex", "model": "gpt-6.2-sol", "effort": "medium"}
+    ROUTE = {"agent": "codex", "model": "gpt-6.2-sol", "effort": "medium", "via": "orca"}
 
     def old(self, general):
         data = self.preset("mine")
@@ -1441,7 +1462,7 @@ class ModelDataTests(TableHelpers):
 
     def test_shipped_file_is_valid(self):
         with patch.object(rc, "MODELS", SHIPPED_MODELS):
-            self.assertEqual(set(rc.load_models()), {"prices_checked", "tiers", "prices"})
+            self.assertEqual(set(rc.load_models()), {"prices_checked", "tiers", "prices", "catalog"})
 
     def test_invalid_file_stops_drafting_and_the_wizard(self):
         for label, data, problem in self.broken():
@@ -1507,14 +1528,8 @@ class ModelDataTests(TableHelpers):
         self.assertEqual(others[0], "Claude 6 Mythos")
         self.assertEqual(wizard.pretty("claude", "mythos"), "Claude Mythos")
 
-    def test_task_routing_draft_points_to_routing_config(self):
-        path = SKILLS / "task-routing/scripts/routing_config.py"
-        spec = importlib.util.spec_from_file_location("task_routing_config", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+    def test_task_routing_has_no_models_of_its_own(self):
         self.assertFalse((SKILLS / "task-routing/models.json").exists())
-        with self.assertRaisesRegex(ValueError, "models.json.*routing-config"):
-            module.draft("balanced", [], None)
 
     def test_no_model_names_in_python(self):
         words = {part for model in MODEL_DATA["prices"] for part in model.split("-")[1:]

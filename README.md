@@ -1,6 +1,6 @@
 # Agent memory and routing
 
-Keep project decisions and tasks in Git-tracked Markdown. Use the memory skills on their own, or add optional Orca routing to choose workers by provider, model and effort.
+Keep project decisions and tasks in Git-tracked Markdown. Use the memory skills on their own, or add optional routing to choose workers by provider, model and effort. Workers start through Orca or directly through the Claude Code, Codex or Antigravity CLI in headless mode.
 
 ## Install
 
@@ -33,7 +33,12 @@ The coordinator records each requested feature or bug fix in `.agent/todo.md` be
 
 Start with memory-init. The agent reads your selected rules, runs a bundled helper to create the five core memory files and startup guides (AGENTS.md and CLAUDE.md), then fills in the project details and checks the result. Rerun memory-init to repair an incomplete setup. Existing notes and text outside managed blocks are preserved. Doctor is read-only. Runtime loading depends on the host. Keep .agent/context.md and the Open section of todo.md small. For a plan such as .agent/plans/active/001-build.md, numbered tasks use a stable ID such as [001.1]. Once verified, the coordinator can close that ID in one command. The helper appends to done.md and removes the open entry. Retry the same ID after interruption. Review changes before committing. Keep secrets and private context out of shared memory.
 
-Routing defaults to local execution. Provider discovery and delegation require a compatible Orca CLI and a host with orchestration support. The resolver selects a route. The coordinator controls dispatch, runs the full tests and owns shared writes. When the preset requires an independent examiner, the examiner reads the code and the coordinator acts on its report. Presets and CLI defaults live under `~/.agents/routing/`. Project selections live in `agent-routing/` under the Git common directory shared by worktrees. Workers can consume provider quotas or incur charges. The optional deep memory auditor defaults off.
+Routing defaults to local execution. Workers start in one of two modes, saved once per CLI:
+
+- **Orca.** Orca finds the installed agents and models, and the coordinator dispatches through Orca's orchestration.
+- **Direct.** `task-routing/scripts/worker.py` starts `claude -p`, `codex exec` or `agy -p` in the background with the chosen model and effort, then waits for, reads and stops the run. Models come from Codex's and Antigravity's own lists and from `routing-config/models.json`. Readers and examiners cannot edit files: Claude gets only its read tools, and Codex runs in its read-only sandbox. Antigravity is not used for read-only roles until its read-only mode is verified. Runs are logged under `~/.agents/routing/runs/`, outside the project.
+
+Until you choose, Orca is used when it is available and direct mode otherwise. Saved presets work in both modes. The resolver selects a route and names the mode. The coordinator controls dispatch, runs the full tests and owns shared writes. When the preset requires an independent examiner, the examiner reads the code and the coordinator acts on its report. Presets and CLI defaults live under `~/.agents/routing/`. Project selections live in `agent-routing/` under the Git common directory shared by worktrees. Workers can consume provider quotas or incur charges. The optional deep memory auditor defaults off.
 
 When routing-config is installed, memory-init asks once per setup or repair whether to load a saved preset for the current CLI, create one, or skip. **Loading a preset enables automatic routing across that CLI** for projects with an applicable preset. Use `load NAME --manual` to load with automatic routing disabled, or `off` to disable it afterwards. Saving alone and skipping preserve the current mode. Ask for memory-only setup to omit the question. Doctor never prompts for routing.
 
@@ -43,7 +48,7 @@ With task-routing installed, rerun memory-init once to update existing startup g
 
 With automatic routing active, the coordinator splits mixed stages into design, implementation and review. Substantial implementation goes to a writer by default and independent research goes to a reader. The coordinator explains exceptions, keeps small deterministic tasks local and requests an independent examiner when required by the preset. Dispatch depends on the host agent following the skill. The resolver only returns a decision.
 
-routing-config includes a terminal wizard for these choices. After a template it shows an editable table of four rows, and its Custom starts from Balanced. In Orca the coordinator opens it in a new terminal and receives a short result. Elsewhere run `scripts/wizard.py --cli claude` from the installed skill with uv, using your orchestrator ID. Run that command from the project root. Nothing is written before you choose Apply. The chat flow remains available.
+routing-config includes a terminal wizard for these choices. After a template it shows an editable table of four rows, and its Custom starts from Balanced. When Orca is available, its first page asks how to start workers. In Orca the coordinator opens it in a new terminal and receives a short result. Elsewhere run `scripts/wizard.py --cli claude` from the installed skill with uv, using your orchestrator ID. Run that command from the project root. Nothing is written before you choose Apply. The chat flow remains available.
 
 Choose **Custom** for four model and effort selections. Pick one for reading, one for writing and fixing, one for examining, and one for escalated fixes. Supported hosts show clickable choices. Text-only hosts accept four short answers together. Custom uses Balanced review and worker limits and keeps memory auditing local. Ask for advanced settings to adjust individual roles.
 

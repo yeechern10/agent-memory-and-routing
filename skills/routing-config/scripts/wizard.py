@@ -1,4 +1,4 @@
-"""Keyboard-driven routing setup, plus a launcher that opens it in an Orca terminal."""
+"""Keyboard-driven routing setup, plus a launcher that opens it in an Orca terminal (Orca mode)."""
 import argparse
 import codecs
 import contextlib
@@ -18,6 +18,7 @@ import unicodedata
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import backends  # noqa: E402
 import routing_config as rc  # noqa: E402
 
 TEMPLATE_LABELS = (("Balanced (default)", "balanced"), ("Economy", "economy"),
@@ -31,6 +32,8 @@ EFFORT_NAMES = {"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extr
 OUTPUT_FIELDS = ("outcome", "preset", "scope", "mode")
 SUCCESS = ("applied", "saved", "cancelled")
 EXPIRED = "This request has expired. No settings were written."
+MODE_TITLE = "Start workers with"
+MODE_OPTIONS = (("Orca", "orca"), ("The CLIs directly", "direct"))
 DIRECT_COMMAND = ('uv run --offline --no-project python -B "<skill-dir>/scripts/wizard.py" '
                   "--cli {cli}")
 # Characters that "..." still expands or ends in PowerShell or a POSIX shell.
@@ -265,8 +268,8 @@ class Screen:
 class OnceCatalog(rc.Catalog):
     """Ask a failing provider only once."""
 
-    def __init__(self, base, providers):
-        super().__init__(base, None, providers)
+    def __init__(self, base, providers, backend=None):
+        super().__init__(base, None, providers, backend=backend)
         self.failed = set()
 
     def models(self, provider):
@@ -435,17 +438,21 @@ class Wizard:
         self.edits = []
         self.focus = self.slot = 0
         self.dropped = False
+        self.workers = None
+        self.backend = None
 
     def run(self):
         use_models(rc.load_models())
-        current = "start"
+        # Only people with Orca have a choice to make.
+        first = "mode" if backends.orca_available() else "start"
+        current = first
         while True:
             step, *numbers = re.split("[:.]", current)
             method = getattr(self, "step_" + step)
             try:
                 following = method(*map(int, numbers))
             except Back:
-                current = self.history.pop() if self.history else "start"
+                current = self.history.pop() if self.history else first
                 continue
             if isinstance(following, dict):
                 return following
@@ -471,6 +478,28 @@ class Wizard:
         self.cursors[cursor_key] = index
         return options[index][1]
 
+    def step_mode(self):
+        effective = self.store.effective()
+        automatic = self.store.status()["workers"] == "auto"
+        self.cursors.setdefault("mode", 1 if effective == "direct" else 0)
+        preselected = 1 if effective == "direct" else 0
+        options = [(text + (" (automatic)" if automatic and number == preselected else ""), mode)
+                   for number, (text, mode) in enumerate(MODE_OPTIONS)]
+        chosen = self.pick(
+            "mode", MODE_TITLE, options,
+            ["Orca was found. Choose where routed workers start. This applies to every project "
+             f"for {self.store.cli}."])
+        # Keeping the automatic preselection keeps the setting automatic.
+        self.workers = None if automatic and chosen == MODE_OPTIONS[preselected][1] else chosen
+        self.backend = backends.select(chosen, rc.direct_catalog)
+        self.installed = None
+        return "start"
+
+    def current_backend(self):
+        if self.backend is None:
+            self.backend = self.store.backend()
+        return self.backend
+
     def step_start(self):
         status = self.store.status()
         saved = sorted((p.stem for p in self.store.base.glob("[!_]*.json") if valid_name(p.stem)),
@@ -488,7 +517,7 @@ class Wizard:
         try:
             snapshot = contents(self.store.path(key))
             data = self.store.preset(key)
-            catalog = OnceCatalog(self.store.base, data)
+            catalog = OnceCatalog(self.store.base, data, self.backend)
             invalid = [role for role, chain in data["roles"].items()
                        if not all([catalog.supports(route) for route in chain])]
         except rc.ERRORS:
@@ -504,11 +533,15 @@ class Wizard:
     def step_providers(self):
         if self.installed is None:
             try:
-                agents = rc.orca("agent", "installed").get("agents") or []
-                found = [a.get("id") for a in agents if isinstance(a, dict)]
+                backend = self.current_backend()
+                found = backend.installed()
                 self.installed = [i for i in found if valid_name(i) and i != "direct"]
+                if not self.installed and backend.mode == "direct":
+                    self.screen.notice = (f"{backend.unavailable}. "
+                                          "You can still set up direct-only routing.")
             except rc.ERRORS:
-                self.screen.notice = "Orca is unavailable. You can still set up direct-only routing."
+                label = getattr(self.backend, "label", backends.OrcaBackend.label)
+                self.screen.notice = f"{label} is unavailable. You can still set up direct-only routing."
         available = self.installed or []
         self.providers = [p for p in self.providers if p in available]
 
@@ -541,7 +574,7 @@ class Wizard:
     def step_template(self):
         options = [(text, key) for text, key in TEMPLATE_LABELS if self.providers or key != "custom"]
         self.template = self.pick("template", "Template", options)
-        self.catalog = OnceCatalog(self.store.base, self.providers)
+        self.catalog = OnceCatalog(self.store.base, self.providers, self.backend)
         source = "balanced" if self.template == "custom" else self.template
         try:
             with contextlib.redirect_stderr(io.StringIO()) as errors:
@@ -840,6 +873,16 @@ class Wizard:
              f"all projects for {self.store.cli}."])
         return "review"
 
+    def workers_line(self):
+        names = {mode: text for text, mode in MODE_OPTIONS}
+        if self.workers:
+            return f"Workers start with: {names[self.workers]}"
+        note = "automatic" if self.store.status()["workers"] == "auto" else "unchanged"
+        return {"orca": f"Workers start with: Orca ({note})",
+                "direct": f"Workers start with: The CLIs directly ({note})",
+                "blocked": f"Workers start with: Orca, which is unavailable ({note})"
+                }[self.store.effective()]
+
     def review_lines(self):
         data, policy = self.data, self.data["verification"]
         status = self.store.status()
@@ -853,7 +896,8 @@ class Wizard:
                  None: "no new place, saved only" if self.replaces
                  else "nowhere yet, saved only"}[self.scope]
         lines = [f"Preset: {self.key}", f"Applies to: {place}",
-                 f"Automatic routing, shared by all {self.store.cli} projects: {switch}"]
+                 f"Automatic routing, shared by all {self.store.cli} projects: {switch}",
+                 self.workers_line()]
         if self.replaces:
             used = self.key == (status["project"] or status["default"])
             lines.append(f"Replaces the existing preset {self.key}. Projects already using it get "
@@ -895,6 +939,10 @@ class Wizard:
             rc.write(path, self.data)
         if self.scope:
             self.store.activate(self.key, self.scope == "default", manual=self.mode == "manual")
+        if self.workers:
+            settings = rc.read(self.store.settings)
+            settings["workers"] = self.workers
+            rc.write(self.store.settings, settings)
         return result("applied" if self.scope else "saved", self.key, self.scope, self.mode)
 
 
@@ -980,21 +1028,9 @@ def quoted(path):
     return f'"{path}"'
 
 
-def terminal_handle(response):
-    terminal = response.get("terminal")
-    for value in ((terminal or {}).get("handle") if isinstance(terminal, dict) else terminal,
-                  response.get("handle")):
-        if isinstance(value, str) and value:
-            return value
-    raise ValueError("No terminal handle")
-
-
 def wait_for_exit(handle, milliseconds):
-    """True only if Orca reports success; its output is never read."""
-    return subprocess.run(
-        [os.getenv("ORCA_CLI_COMMAND") or "orca", "terminal", "wait", "--terminal", handle,
-         "--for", "exit", "--timeout-ms", str(milliseconds), "--json"],
-        capture_output=True, timeout=milliseconds / 1000 + 15).returncode == 0
+    """True only if the backend reports success; its output is never read."""
+    return backends.wait_for_exit(handle, milliseconds)
 
 
 def expire(directory):
@@ -1075,6 +1111,14 @@ def handoff(directory, cli, project, store, timeout, wait, clock, sleep, now):
     except ValueError as error:
         return failure("error", f"{error}. Nothing was written.")
     direct = "Run it yourself: " + DIRECT_COMMAND.format(cli=cli)
+    try:
+        backend = store.backend()
+    except rc.ERRORS:
+        backend = backends.OrcaBackend()
+        return failure("error", f"Could not open an {backend.label} terminal. " + direct)
+    if backend.mode == "direct":
+        # Workers start the CLIs directly, so there is no terminal to open.
+        return failure("error", "Workers start the CLIs directly, so no terminal can open. " + direct)
     request = {"id": uuid.uuid4().hex, "cli": cli, "project": str(project)}
     try:
         if store.project() and directory.is_relative_to(project):
@@ -1084,12 +1128,9 @@ def handoff(directory, cli, project, store, timeout, wait, clock, sleep, now):
         command = ("uv run --offline --no-project python -B "
                    f"{quoted(Path(__file__).resolve().as_posix())} "
                    f"--request {quoted(directory.as_posix())}; exit")
-        shell = ["--shell", "powershell.exe"] if os.name == "nt" else []
-        handle = terminal_handle(rc.orca(
-            "terminal", "create", "--worktree", "path:" + project.as_posix(),
-            "--title", "Routing setup", "--command", command, *shell, "--focus"))
+        handle = backend.open_terminal(project, "Routing setup", command)
     except rc.ERRORS:
-        return failure("error", "Could not open an Orca terminal. " + direct)
+        return failure("error", f"Could not open an {backend.label} terminal. " + direct)
 
     started = clock()
     receipt = directory / "receipt.json"
@@ -1123,7 +1164,7 @@ def handoff(directory, cli, project, store, timeout, wait, clock, sleep, now):
         summary = failure("interrupted", "The terminal ended early; nothing was written.")
     if timed_out:
         with contextlib.suppress(*rc.ERRORS):
-            rc.orca("terminal", "close", "--terminal", handle)
+            backend.close_terminal(handle)
     return summary
 
 
@@ -1138,7 +1179,8 @@ def main(argv=None, *, ui=None, wait=wait_for_exit, clock=time.monotonic, sleep=
          now=time.time):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", help="Current orchestrator ID")
-    parser.add_argument("--launch", action="store_true", help="Open the wizard in an Orca terminal")
+    parser.add_argument("--launch", action="store_true",
+                        help="Open the wizard in a terminal (Orca mode; direct mode prints the command)")
     parser.add_argument("--as-role", choices=("coordinator", "worker"), default="unknown")
     parser.add_argument("--timeout", type=seconds, default=480, help="Launcher wait in seconds")
     parser.add_argument("--request", type=Path, help=argparse.SUPPRESS)

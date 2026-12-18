@@ -38,7 +38,9 @@ def fixed_models():
 
 
 def check_activation(script, cli):
-    env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
+    # No Orca in smoke runs, so the saved worker mode stops any probe for it.
+    env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root),
+           "ORCA_CLI_COMMAND": str(root / "no-such-orca")}
 
     def config(*args, payload=None, success=True):
         result = subprocess.run(
@@ -47,7 +49,10 @@ def check_activation(script, cli):
         assert (result.returncode == 0) == success, (args, result.stderr)
         return json.loads(result.stdout) if success else None
 
-    assert not config("list")["enabled"]
+    config("workers", "direct", success=False)
+    assert config("workers", "direct", "--confirm") == {"workers": "direct", "effective": "direct"}
+    state = config("list")
+    assert (state["workers"], state["effective"], state["enabled"]) == ("direct", "direct", False)
     config("save", "demo", payload=fixed_models().draft("balanced", [], None))
     config("load", "missing", success=False)
     assert not config("list")["enabled"]
@@ -87,6 +92,7 @@ def check_work_routing():
         return json.loads(output.getvalue())
 
     feature = ["--as-role", "coordinator", "--work", "implementation", "--change", "feature"]
+    config["write"](store.settings, {"workers": "direct"})  # Never probes for Orca.
     store.activate("demo", manual=True)
     assert resolve(*feature) == {"agent": "direct"}
     review = ["--as-role", "coordinator", "--work", "review", "--change"]
@@ -99,7 +105,8 @@ def check_work_routing():
     assert resolve(*review, "docs", "--mandatory")["action"] == "dispatch"
     assert resolve("--as-role", "worker", "--work", "review", "--change", "feature") == {"agent": "direct"}
     writer = resolve(*feature)
-    assert writer["action"] == "dispatch" and writer["model"] == "writer"
+    assert writer["action"] == "dispatch" and writer["model"] == "writer" and writer["via"] == "direct"
+    assert examiner["via"] == "direct"
     assert writer["review"]["independent"]
     assert resolve(*feature, "--capacity", "0")["action"] == "wait"
     assert resolve("--as-role", "worker", "--work", "research") == {"agent": "direct"}
@@ -123,9 +130,15 @@ def check_work_routing():
 def check_duplicates():
     """task-routing ships copies of routing-config files; they must not drift."""
     source = skills / "task-routing"
+    # Scripts only task-routing ships, such as worker.py, have no twin.
+    for name in ("routing_config.py", "route.py", "backends.py"):
+        assert (source / "scripts" / name).is_file(), f"task-routing lacks {name}"
     for path in [*source.glob("scripts/*.py"), *source.glob("templates/*.json")]:
         twin = skills / "routing-config" / path.relative_to(source)
-        assert path.read_bytes() == twin.read_bytes(), f"{path.name} differs between the skills"
+        if twin.exists():
+            assert path.read_bytes() == twin.read_bytes(), f"{path.name} differs between the skills"
+        else:
+            assert path.suffix == ".py" and path.name == "worker.py", f"{path.name} has no twin"
 
 
 def check_templates():
@@ -189,6 +202,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check_duplicates()
     check_work_routing()
     run(sys.executable, "-B", Path(__file__).resolve().with_name("test_wizard.py"), skills)
+    run(sys.executable, "-B", Path(__file__).resolve().with_name("test_workers_mode.py"), skills)
     memory = root / ".agent"
     plans = memory / "plans" / "active"
     plans.mkdir(parents=True)
@@ -212,12 +226,9 @@ with tempfile.TemporaryDirectory() as tmp:
     run("git", "add", ".agent")
     run(sys.executable, "-B", skills / "memory-audit/scripts/memory_audit.py", "--only", "plans")
     check_templates()
-    try:
-        load_module("task-routing").draft("balanced", [], None)
-    except ValueError as error:
-        assert "routing-config" in str(error)
-    else:
-        raise AssertionError("task-routing drafted without model data")
+    assert not (skills / "task-routing/models.json").exists()
+    # task-routing reads the models.json of the routing-config skill beside it.
+    assert load_module("task-routing").models_path() == skills / "routing-config/models.json"
     for name in ("routing-config", "task-routing"):
         scripts = skills / name / "scripts"
         check_activation(scripts / "routing_config.py", name)

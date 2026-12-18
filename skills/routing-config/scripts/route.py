@@ -4,9 +4,20 @@ import json
 from pathlib import Path
 
 if __package__:
+    from .backends import Unavailable
     from .routing_config import AUDITOR, Catalog, DIRECT, ERRORS, ROLES, Store, common_options, coordinator
 else:
+    from backends import Unavailable
     from routing_config import AUDITOR, Catalog, DIRECT, ERRORS, ROLES, Store, common_options, coordinator
+
+
+READ_ONLY = {"reader", "examiner", AUDITOR}
+UNVERIFIED = "Antigravity read-only mode is unverified in direct mode"
+
+
+def read_only_unverified(candidate, role, backend):
+    return (candidate != DIRECT and candidate["agent"] == "antigravity" and role in READ_ONLY
+            and backend is not None and backend.mode == "direct")
 
 
 WORK_ROLES = {"implementation": "writer", "research": "reader", "review": "examiner"}
@@ -64,9 +75,21 @@ def resolve(store, args):
         chain = [{"agent": agent, "model": model, "effort": effort}]
     else:
         chain = preset["roles"][args.role]
-    catalog = Catalog(store.base, args.session, preset, args.refresh or args.attempt > 0)
+    backend = None
+    if any(candidate != DIRECT for candidate in chain[args.attempt:]):
+        try:
+            backend = store.backend()
+        except Unavailable as error:
+            return {"action": "blocked", "via": "orca", "option": "direct", "reason": str(error)}
+    catalog = Catalog(store.base, args.session, preset, args.refresh or args.attempt > 0, backend)
+    skipped = []
     for index, candidate in enumerate(chain):
-        if index < args.attempt or not catalog.supports(candidate):
+        if index < args.attempt:
+            continue
+        if read_only_unverified(candidate, args.role, backend):
+            skipped.append({"index": index, "agent": candidate["agent"], "reason": UNVERIFIED})
+            continue
+        if not catalog.supports(candidate):
             continue
         if candidate == DIRECT:
             if getattr(args, "work", None) == "review":
@@ -76,6 +99,8 @@ def resolve(store, args):
         elif args.running >= min(args.capacity, preset["max_parallel_workers"]):
             return {"action": "wait", "reason": "concurrency limit"}
         result = dict(candidate)
+        if candidate != DIRECT:
+            result["via"] = catalog.backend.mode
         if getattr(args, "work", None):
             result.update(role=args.role, action="local" if candidate == DIRECT else "dispatch")
             if candidate == DIRECT:
@@ -90,8 +115,11 @@ def resolve(store, args):
             source = "task" if args.task else "session" if override else key
             result.update(role=args.role, source=source, remaining=chain[index + 1:],
                           effective="unknown until confirmed by worker")
+            if skipped:
+                result["skipped"] = skipped
         return result
-    raise ValueError("No verified approved route remains. Ask the owner before substituting")
+    why = f" ({UNVERIFIED})" if skipped else ""
+    raise ValueError("No verified approved route remains" + why + ". Ask the owner before substituting")
 
 
 def nonnegative(value):
