@@ -19,6 +19,8 @@ import test_wizard as tw
 from test_wizard import FakeUI, pick, tick
 
 backends, rc, resolver, wizard = tw.backends, tw.rc, tw.resolver, tw.wizard
+# The launcher hands back this real path, never a placeholder.
+WIZARD_PATH = tw.Path(wizard.__file__).resolve().as_posix()
 
 CODEX_MODELS = {"models": [
     {"slug": "gpt-6.3-astra", "visibility": "list", "default_reasoning_level": "low",
@@ -183,6 +185,28 @@ class ModeSettingTests(Mode):
         self.assertEqual(code, 2)
         self.assertIn("workers direct", errors)
         self.assertEqual(self.clis.calls, [])
+
+    def test_automatic_inside_orca_that_cannot_run_orca_blocks(self):
+        # A sandboxed agent in an Orca terminal cannot run orca. That is not the same as no Orca.
+        self.orca.missing = True
+        self.activated()
+        with patch.dict(os.environ, ORCA_TERMINAL_HANDLE="term_1"):
+            store = rc.Store("claude", self.home, self.repo)
+            self.assertEqual((store.status()["workers"], store.effective()), ("auto", "blocked"))
+            with self.assertRaises(backends.Unavailable) as caught:
+                backends.select(None)
+            self.assertIn("sandbox", str(caught.exception))
+            blocked = self.json(resolver, "reader")
+            self.assertEqual((blocked["action"], blocked["via"]), ("blocked", "orca"))
+            self.assertIn("escalated permissions", blocked["reason"])
+            self.assertEqual(self.clis.calls, [], "switched to the CLIs by itself")
+            _, result, _ = self.main("--launch", "--cli", "claude", "--as-role", "coordinator",
+                                     wait=lambda *_: self.fail("waited"))
+            self.assertEqual(result["outcome"], "error")
+            self.assertIn("escalated permissions", result["message"])
+            self.assertIn("Run it yourself: uv run", result["message"])
+        # Outside an Orca terminal an orca that will not run still means no Orca.
+        self.assertEqual(rc.Store("claude", self.home, self.repo).effective(), "direct")
 
     def test_local_routes_need_no_backend(self):
         self.settings(workers="orca")
@@ -457,7 +481,7 @@ class WizardModeTests(Mode):
                     wait=lambda *_: self.fail("waited"))
                 self.assertEqual((code, result["outcome"]), (2, "error"))
                 self.assertIn("Run it yourself: uv run", result["message"])
-                self.assertIn('"<skill-dir>/scripts/wizard.py" --cli claude', result["message"])
+                self.assertIn(f'"{WIZARD_PATH}" --cli claude', result["message"])
                 self.assertEqual((self.snapshot(), self.orca.calls, list(self.runs.iterdir())),
                                  (before, [], []))
 
@@ -466,7 +490,9 @@ class WizardModeTests(Mode):
         self.orca.missing = True
         _, result, _ = self.main("--launch", "--cli", "claude", "--as-role", "coordinator",
                                  wait=lambda *_: self.fail("waited"))
-        self.assertIn("Could not open an Orca terminal. Run it yourself", result["message"])
+        self.assertIn("Could not open an Orca terminal. Orca is selected", result["message"])
+        self.assertIn(f'Run it yourself: uv run --offline --no-project python -B "{WIZARD_PATH}"',
+                      result["message"])
         self.assertEqual(self.clis.calls, [])
 
 

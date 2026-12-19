@@ -6,7 +6,7 @@ description: Use before implementing features, resuming stages or plans, or star
 
 # Task routing
 
-Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands from the target Git project root.
+Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands from the target Git project root. On a sandboxed host such as Codex, run these scripts with escalated permissions. They use Orca, the provider CLIs, uv's cache and `~/.agents/routing`, which a sandbox can hide.
 
 **Stage entry.** Before starting or resuming a stage or plan, read only enough to identify the deliverable and remaining work. When active, run the resolver before edits or acceptance checks. Use `--work implementation` for substantial code still to write, `--work research` for independent investigation, or `--work review` when checking existing work. Classify the entire change, including work from earlier sessions. A working prototype with new behavior is a feature even in a design stage. Reuse a completed independent review only if the reviewed work is unchanged.
 

@@ -34,8 +34,6 @@ SUCCESS = ("applied", "saved", "cancelled")
 EXPIRED = "This request has expired. No settings were written."
 MODE_TITLE = "Start workers with"
 MODE_OPTIONS = (("Orca", "orca"), ("The CLIs directly", "direct"))
-DIRECT_COMMAND = ('uv run --offline --no-project python -B "<skill-dir>/scripts/wizard.py" '
-                  "--cli {cli}")
 # Characters that "..." still expands or ends in PowerShell or a POSIX shell.
 UNSAFE = set('"$`\\!\u201c\u201d\u201e')
 GRACE_SECONDS = 10
@@ -312,7 +310,8 @@ def pretty(provider, model):
     if match:
         return f"Gemini {match[1]} {match[2].title()}"
     if provider == "claude" and model in CLAUDE_ALIASES:
-        return f"Claude {model.title()}"
+        # A short name always points to the newest model in its family.
+        return f"Claude {model.title()} (latest)"
     return model
 
 
@@ -1081,6 +1080,15 @@ def failure(outcome, message):
     return {"outcome": outcome, "preset": None, "scope": None, "message": message}
 
 
+def direct_command(cli):
+    """The command for the user's own terminal, with this file's real path when it quotes safely."""
+    try:
+        path = quoted(Path(__file__).resolve().as_posix())
+    except ValueError:
+        path = '"<skill-dir>/scripts/wizard.py"'
+    return f"uv run --offline --no-project python -B {path} --cli {cli}"
+
+
 def launch(cli, timeout, *, wait=wait_for_exit, clock=time.monotonic, sleep=time.sleep,
            now=time.time):
     """Open the wizard in its own terminal and return one compact result."""
@@ -1110,9 +1118,12 @@ def handoff(directory, cli, project, store, timeout, wait, clock, sleep, now):
         rc.load_models()  # Say what is wrong here, before a terminal opens only to close.
     except ValueError as error:
         return failure("error", f"{error}. Nothing was written.")
-    direct = "Run it yourself: " + DIRECT_COMMAND.format(cli=cli)
+    direct = "Run it yourself: " + direct_command(cli)
     try:
         backend = store.backend()
+    except backends.Unavailable as error:
+        # Say why, such as a sandbox that hides Orca, so the caller knows what to change.
+        return failure("error", f"Could not open an Orca terminal. {error}. " + direct)
     except rc.ERRORS:
         backend = backends.OrcaBackend()
         return failure("error", f"Could not open an {backend.label} terminal. " + direct)

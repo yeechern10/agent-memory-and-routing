@@ -357,7 +357,7 @@ class Store:
         return self.chosen
 
     def effective(self):
-        """orca or direct, or blocked when Orca is chosen but unavailable."""
+        """orca, direct, or blocked when orca will not run although chosen or in an Orca terminal."""
         try:
             return self.backend().mode
         except backends.Unavailable:

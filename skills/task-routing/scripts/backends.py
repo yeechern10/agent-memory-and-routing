@@ -221,16 +221,28 @@ class DirectBackend(Backend):
         raise ValueError("Workers start the CLIs directly, so there is no terminal")
 
 
+def inside_orca():
+    """Orca sets this in every terminal it starts, so Orca is installed and running."""
+    return bool(os.getenv("ORCA_TERMINAL_HANDLE"))
+
+
 def select(configured, catalog=None):
     """The backend for a saved mode. Automatic means Orca when it answers, else direct.
 
-    A saved Orca choice never falls back by itself.
+    A saved Orca choice never falls back by itself. Neither does automatic inside an Orca
+    terminal: there an orca that will not run means a sandbox hides it, not that it is missing.
     """
     if configured not in (None, *MODES):
         raise ValueError("Choose orca, direct or auto for workers")
-    if configured == "direct" or (configured is None and not orca_available()):
+    if configured == "direct":
         return DirectBackend(catalog)
-    if configured == "orca" and not orca_available():
+    if orca_available():
+        return OrcaBackend()
+    if configured == "orca":
         raise Unavailable("Orca is selected for workers but is unavailable. "
                           "Use the CLIs directly with the workers direct setting, or start Orca")
-    return OrcaBackend()
+    if inside_orca():
+        raise Unavailable("This shell is in an Orca terminal but cannot run orca, probably because "
+                          "a sandbox hides it. Rerun outside the sandbox with escalated permissions, "
+                          "or use the CLIs directly with the workers direct setting")
+    return DirectBackend(catalog)

@@ -785,12 +785,13 @@ QUALITY = (pick("Create new"), tick("claude"), tick("codex"), "enter", pick("Qua
 
 class TableTests(TableHelpers):
     def test_three_role_lines_blank_and_confirm(self):
-        ui = self.screens(*TWO)
+        # 100 columns leave room for provider names beside "(latest)".
+        ui = self.screens(*TWO, size=(100, 24))
         self.assertEqual(self.rows(ui), [
-            "Reader codex: GPT-6 Luna Medium Claude Haiku",
-            "Writer, fixer codex: GPT-6.2 Sol Medium Claude Sonnet",
-            "Examiner claude: Claude Sonnet Medium GPT-6.2 Sol",
-            "Escalated fixer codex: GPT-6.3 Astra Medium Claude Opus",
+            "Reader codex: GPT-6 Luna Medium Claude Haiku (latest)",
+            "Writer, fixer codex: GPT-6.2 Sol Medium Claude Sonnet (latest)",
+            "Examiner claude: Claude Sonnet (latest) Medium GPT-6.2 Sol",
+            "Escalated fixer codex: GPT-6.3 Astra Medium Claude Opus (latest)",
             "Confirm"])
         self.assertEqual(self.options(ui)[-2:], ["", "Confirm"])
         header, *lines = [line for line in ui.frames[-1]
@@ -808,7 +809,7 @@ class TableTests(TableHelpers):
     def test_fallback_column_counts(self):
         self.assertTrue(self.rows(self.screens(*TABLE))[0].endswith("Low"))
         self.orca.providers["antigravity"] = ["gemini-4-hydrogen", "gemini-4-neon"]
-        self.assertTrue(self.rows(self.screens(*THREE))[0].endswith("Claude Haiku, ..."))
+        self.assertTrue(self.rows(self.screens(*THREE))[0].endswith("Claude Haiku (latest), ..."))
 
     def test_long_names_fit_and_shorten_fallback_first(self):
         long = "a-very-long-model-name-" + "x" * 60
@@ -886,19 +887,19 @@ class TableTests(TableHelpers):
             with self.subTest(name):
                 ui = self.screens(*start, pick(name), "enter")
                 self.assertEqual(self.options(ui), [
-                    "Claude 5.5 Opus", "Claude Sonnet", "Claude 4.5 Haiku", "Others"])
+                    "Claude 5.5 Opus", "Claude Sonnet (latest)", "Claude 4.5 Haiku", "Others"])
                 self.assertNotRegex(ui.text.lower(), "cheap|price|cost|\\$")
 
     def test_escalated_suggests_current_then_higher(self):
         start = self.claude("haiku", "sonnet", "opus", "fable")
         ui = self.screens(*start, pick(ESCALATED), "enter")
-        self.assertEqual(self.options(ui)[:-1], ["Claude Fable", "Claude Opus"])
-        self.assertEqual(self.current(ui), "Claude Opus")
-        self.assertIn("Current: Claude Opus", ui.text)
+        self.assertEqual(self.options(ui)[:-1], ["Claude Fable (latest)", "Claude Opus (latest)"])
+        self.assertEqual(self.current(ui), "Claude Opus (latest)")
+        self.assertIn("Current: Claude Opus (latest)", ui.text)
 
     def test_cursor_on_current_model(self):
         ui = self.screens(*self.claude("haiku", "sonnet", "opus"), pick(WRITER), "enter")
-        self.assertEqual(self.current(ui), "Claude Sonnet")
+        self.assertEqual(self.current(ui), "Claude Sonnet (latest)")
 
     def test_unknown_provider_uses_catalog_order(self):
         self.orca.providers = {"other": ["zeta", "alpha", "mid", "last"]}
@@ -912,14 +913,14 @@ class TableTests(TableHelpers):
         start = (pick("Create new"), tick("claude"), tick("antigravity"), "enter", pick("Balanced"))
         script = (*start, *slot(WRITER, "Default", pick("claude: Claude 5.5 Sonnet"), pick("Low")),
                   *slot(WRITER, BLANK, *other("antigravity: Claude 5.5 Sonnet", "Low")),
-                  *slot(WRITER, BLANK, *other("claude: Claude Opus", "Low")))
+                  *slot(WRITER, BLANK, *other("claude: Claude Opus (latest)", "Low")))
         ui = self.screens(*script)
         # Too long for one line, so the fallback is shortened and the model is not.
         self.assertIn("claude: Claude 5.5 Sonnet Low antigravity: Clau..., ...", self.rows(ui)[1])
         self.assertEqual(self.rows(self.screens(*script, pick(WRITER)))[:3], [
             "Default claude: Claude 5.5 Sonnet Low",
             "Fallback 1 antigravity: Claude 5.5 Sonnet Low",
-            "Fallback 2 Claude Opus Low"])
+            "Fallback 2 Claude Opus (latest) Low"])
 
     def test_editing_a_row_clears_only_its_warnings(self):
         start = self.claude("sonnet-1", "sonnet-2", "opus")
@@ -987,7 +988,7 @@ class TableTests(TableHelpers):
                 ("codex", "gpt-6.2-sol", "GPT-6.2 Sol"),
                 ("claude", "claude-sonnet-5-5", "Claude 5.5 Sonnet"),
                 ("claude", "claude-opus-5", "Claude 5 Opus"),
-                ("claude", "sonnet", "Claude Sonnet"),
+                ("claude", "sonnet", "Claude Sonnet (latest)"),
                 ("antigravity", "gemini-3.1-pro", "Gemini 3.1 Pro"),
                 ("claude", "claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001"),
                 ("other", "sonnet", "sonnet")):
@@ -1043,14 +1044,14 @@ class OrderTests(TableHelpers):
         ui = self.screens(pick("Create new"), tick("antigravity"), tick("claude"), tick("codex"),
                           "enter", pick("Balanced"), pick(READER), "enter")
         self.assertEqual(self.options(ui)[:-1], [
-            "antigravity: Gemini 4 Neon", "claude: Claude Sonnet", "antigravity: Gemini 4 Hydrogen",
-            "codex: GPT-6.1 Terra", "claude: Claude Haiku", "codex: GPT-6 Luna"])
+            "antigravity: Gemini 4 Neon", "claude: Claude Sonnet (latest)", "antigravity: Gemini 4 Hydrogen",
+            "codex: GPT-6.1 Terra", "claude: Claude Haiku (latest)", "codex: GPT-6 Luna"])
 
     def test_provider_with_one_known_family_is_topped_up(self):
         self.orca.providers["claude"] = ["mystery", "haiku", "other"]
         ui = self.screens(*TWO, pick(READER), "enter")
         self.assertEqual([line for line in self.options(ui) if line.startswith("claude")],
-                         ["claude: Claude Haiku", "claude: mystery"])
+                         ["claude: Claude Haiku (latest)", "claude: mystery"])
 
     def test_one_family_provider_still_gets_two(self):
         self.orca.providers["codex"] = ["gpt-6-sol", "gpt-6.2-sol", "gpt-6.1-sol"]
@@ -1076,7 +1077,7 @@ class OrderTests(TableHelpers):
         ui = self.screens(pick("Create new"), tick("claude"), tick("other"), "enter",
                           pick("Balanced"), pick(READER), "enter", pick("Others"))
         self.assertEqual(self.options(ui), [
-            "claude: Claude Opus", "claude: Claude 4.6 Sonnet", "claude: Claude Sonnet",
+            "claude: Claude Opus (latest)", "claude: Claude 4.6 Sonnet", "claude: Claude Sonnet (latest)",
             "claude: Claude 5.5 Sonnet", "claude: Claude 4.5 Haiku", "claude: zed",
             "claude: alpha", "other: b", "other: a", "Direct (no worker)"])
         self.assertNotRegex(ui.text.lower(), "cheap|price|cost|\\$")
@@ -1091,7 +1092,7 @@ class SlotTests(TableHelpers):
         ui = self.screens(*TWO, pick(READER))
         self.assertEqual(ui.frames[-1][0], READER)
         self.assertEqual(self.rows(ui), [
-            "Default GPT-6 Luna Medium", "Fallback 1 Claude Haiku Medium", "- - -", "- - -",
+            "Default GPT-6 Luna Medium", "Fallback 1 Claude Haiku (latest) Medium", "- - -", "- - -",
             "Confirm"])
         self.assertEqual(self.options(ui)[-2:], ["", "Confirm"])
         self.assertEqual(self.current(ui).split()[0], "Default")
@@ -1171,25 +1172,25 @@ class SlotTests(TableHelpers):
         self.assertIn("antigravity: Gemini 4 Hydrogen", wide[0])
 
     def test_default_equal_to_a_fallback_drops_it_with_notice(self):
-        script = (*TWO, pick(WRITER), pick("Default"), pick("claude: Claude Sonnet"),
+        script = (*TWO, pick(WRITER), pick("Default"), pick("claude: Claude Sonnet (latest)"),
                   pick("Medium"))
         ui = self.screens(*script)
         self.assertIn("was a fallback", ui.text)
-        self.assertEqual(self.rows(ui)[:2], ["Default Claude Sonnet Medium", "- - -"])
+        self.assertEqual(self.rows(ui)[:2], ["Default Claude Sonnet (latest) Medium", "- - -"])
         data, _ = self.save(*script, pick("Confirm"))
         self.assertEqual(data["roles"]["writer"], [route("claude", "sonnet")])
         ui = self.screens(*TWO, pick(WRITER), pick("Default"), "enter", "enter")
         self.assertNotIn("was a fallback", ui.text)
 
     def test_confirm_keeps_and_escape_discards(self):
-        edit = (*TWO, pick(WRITER), pick("Fallback 1"), *other("claude: Claude Opus", "High"))
+        edit = (*TWO, pick(WRITER), pick("Fallback 1"), *other("claude: Claude Opus (latest)", "High"))
         self.assertNotIn("discards", self.screens(*TWO, pick(WRITER)).text)
         ui = self.screens(*edit)
         self.assertIn("esc discards changes", ui.frames[-1][-1])
         self.assertEqual(self.current(ui).split()[:2], ["Fallback", "1"])
         ui = self.screens(*edit, "back")
         self.assertIn("Writer, fixer", self.current(ui))
-        self.assertIn("Claude Sonnet", self.current(ui))
+        self.assertIn("Claude Sonnet (latest)", self.current(ui))
         self.assertNotIn("edited", ui.text)
         ui = self.screens(*edit, pick("Confirm"))
         self.assertTrue(self.current(ui).startswith("Writer, fixer *"))
@@ -1203,7 +1204,7 @@ class SlotTests(TableHelpers):
         luna = route("codex", "gpt-6-luna", "low")
         codex_fb = slot(WRITER, "Fallback 1", *other("codex: GPT-6 Luna", "Low"))
         none_fb = slot(WRITER, "Fallback 1", *REMOVE)
-        to_opus = slot(WRITER, "Default", *other("claude: Claude Opus", "High"))
+        to_opus = slot(WRITER, "Default", *other("claude: Claude Opus (latest)", "High"))
         to_direct = slot(WRITER, "Default", *DIRECT_KEYS)
         for name, script, chain in (
                 ("removed stays removed after a provider change", (*none_fb, *to_opus), [opus]),
@@ -1219,7 +1220,7 @@ class SlotTests(TableHelpers):
         ui = self.screens(*TWO, pick(WRITER), pick("Fallback 1"))
         self.assertIn("Choose Writer, fixer fallback 1 model", ui.text)
         self.assertEqual(self.options(ui)[-2:], ["Others", "Remove this fallback"])
-        self.assertEqual(self.current(ui), "claude: Claude Sonnet")
+        self.assertEqual(self.current(ui), "claude: Claude Sonnet (latest)")
         self.assertNotIn("Direct", self.screens(*TWO, pick(WRITER), pick("Fallback 1"),
                                                 pick("Others")).text)
         ui = self.screens(*TWO, pick(WRITER), pick("Fallback 1"), "enter")
@@ -1243,8 +1244,8 @@ REAL = {
     "antigravity": ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "claude-opus-5-5",
                     "claude-sonnet-5-5"],
 }
-SONNET, HAIKU = "claude: Claude Sonnet", "claude: Claude Haiku"
-OPUS, FABLE = "claude: Claude Opus", "claude: Claude Fable"
+SONNET, HAIKU = "claude: Claude Sonnet (latest)", "claude: Claude Haiku (latest)"
+OPUS, FABLE = "claude: Claude Opus (latest)", "claude: Claude Fable (latest)"
 ASTRA, SOL = "codex: GPT-6.3 Astra", "codex: GPT-6.2 Sol"
 TERRA, LUNA = "codex: GPT-6.1 Terra", "codex: GPT-6 Luna"
 
@@ -1413,17 +1414,17 @@ class ExaminerTests(TableHelpers):
 
     def test_editing_writer_leaves_examiner_and_page_follows_writer(self):
         # Codex is ticked first, so it writes and Claude examines.
-        row = "Examiner claude: Claude Sonnet Medium GPT-6.2 Sol"
-        self.assertEqual(self.rows(self.screens(*TWO))[2], row)
-        script = (*TWO, *slot(WRITER, "Default", *other("claude: Claude Opus", "Low")))
-        self.assertEqual(self.rows(self.screens(*script))[2], row)
+        row = "Examiner claude: Claude Sonnet (latest) Medium GPT-6.2 Sol"
+        self.assertEqual(self.rows(self.screens(*TWO, size=(100, 24)))[2], row)
+        script = (*TWO, *slot(WRITER, "Default", *other("claude: Claude Opus (latest)", "Low")))
+        self.assertEqual(self.rows(self.screens(*script, size=(100, 24)))[2], row)
         ui = self.screens(*TWO, pick(EXAMINER), pick("Default"))
         self.assertTrue(self.options(ui)[0].startswith("claude:"), self.options(ui))
         ui = self.screens(*script, pick(EXAMINER), pick("Default"))
         self.assertTrue(self.options(ui)[0].startswith("codex:"), self.options(ui))
 
     def test_saves_different_writer_and_examiner(self):
-        data, _ = self.save(*TWO, *slot(EXAMINER, "Default", *other("claude: Claude Opus", "High")),
+        data, _ = self.save(*TWO, *slot(EXAMINER, "Default", *other("claude: Claude Opus (latest)", "High")),
                             *slot(EXAMINER, "Fallback 1", pick("Remove this fallback")))
         self.assertEqual(data["roles"]["examiner"], [route("claude", "opus", "high")])
         self.assertEqual(data["roles"]["writer"],
@@ -1526,7 +1527,7 @@ class ModelDataTests(TableHelpers):
         self.assertEqual(writer, "claude-mythos-6")
         self.assertEqual(first[0], "Claude 6 Mythos")
         self.assertEqual(others[0], "Claude 6 Mythos")
-        self.assertEqual(wizard.pretty("claude", "mythos"), "Claude Mythos")
+        self.assertEqual(wizard.pretty("claude", "mythos"), "Claude Mythos (latest)")
 
     def test_task_routing_has_no_models_of_its_own(self):
         self.assertFalse((SKILLS / "task-routing/models.json").exists())
@@ -2023,7 +2024,8 @@ class LauncherTests(Base):
                 self.orca.create_result = {} if failure == "no handle" else None
                 code, result = self.launch(lambda h, ms: self.fail("waited"))
                 self.assertEqual((code, result["outcome"]), (2, "error"))
-                self.assertIn('"<skill-dir>/scripts/wizard.py" --cli claude', result["message"])
+                self.assertIn(f'"{Path(wizard.__file__).resolve().as_posix()}" --cli claude',
+                              result["message"])
 
 
 if __name__ == "__main__":

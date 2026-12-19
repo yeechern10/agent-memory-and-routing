@@ -6,7 +6,7 @@ description: Configure provider-filtered routing presets and the worker mode (Or
 
 # Routing configuration
 
-Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands from the target Git project root.
+Replace `<skill-dir>` with the directory containing this SKILL.md. Run commands from the target Git project root. On a sandboxed host such as Codex, run these scripts with escalated permissions. They use Orca, the provider CLIs, uv's cache and `~/.agents/routing`, which a sandbox can hide.
 
 Only a confirmed top-level coordinator may configure routing. Workers, forks and uncertain roles stop here. The caller verifies its role from the session and dispatch context. The role flag records this assertion.
 
@@ -60,6 +60,6 @@ Memory Auditor is optional and off in every template. An absent `roles.memory-au
 - `/routing-config` requests the wizard on hosts supporting slash commands. `new` starts at selection. `list` returns mode, `workers` (orca, direct or auto), `effective` (orca, direct or blocked), names and selections. `show [NAME]` displays the named or effective preset.
 - `edit NAME` uses show, revises the selected fields and saves with `--confirm` after confirmation. `save NAME` persists approved changes. `delete NAME` requires confirmation and `--confirm`. Another project referencing a deleted preset will need reselection.
 - `copy claude/balanced codex/custom` uses destination CLI codex with `copy custom --source-cli claude --source-name balanced --providers ...`. Confirm destination providers first. Repair incompatible roles before saving.
-- `workers orca|direct|auto` sets where workers start for this CLI. It needs confirmation and `--confirm`. `auto` uses Orca when available and the CLIs otherwise. If `orca` is saved and Orca is missing, routing is blocked and offers `direct`; it never switches by itself.
+- `workers orca|direct|auto` sets where workers start for this CLI. It needs confirmation and `--confirm`. `auto` uses Orca when available and the CLIs otherwise. If `orca` is saved and Orca is missing, routing is blocked and offers `direct`; it never switches by itself. `auto` blocks the same way inside an Orca terminal whose shell cannot run orca, which usually means a sandbox.
 - `on` or `off` changes automatic mode for this CLI and updates the session's understanding immediately. When enabled by load or on, use task-routing before the next substantial implementation, resumed stage or independent research task. Keep task and session overrides in conversation scope unless explicitly saved.
 - `explain [ROLE]` uses the route resolver with `--manual --explain` for the relevant role. Show why the route was chosen and eligible fallbacks. Explanations never dispatch.
